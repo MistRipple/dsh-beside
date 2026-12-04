@@ -344,19 +344,21 @@ function sendJson(res, status, data, extraHeaders = {}) {
   res.end(JSON.stringify(data))
 }
 
-function resolveProfileDir(ctx) {
+function resolveProfileDir(ctx, config) {
+  if (typeof config?.profileDir === 'string' && config.profileDir) return config.profileDir
   if (typeof ctx.get === 'function') {
     const base = ctx.get('baseDir')
-    return typeof base === 'string' && base ? base : null
+    if (typeof base === 'string' && base) return base
+    if (!config?.dataDir) return process.cwd()
+    return null
   }
   return typeof ctx.baseDir === 'string' && ctx.baseDir ? ctx.baseDir : null
 }
 
 function resolveDataDir(ctx, config) {
   if (typeof config?.dataDir === 'string' && config.dataDir) return config.dataDir
-  const profileDir = resolveProfileDir(ctx)
+  const profileDir = resolveProfileDir(ctx, config)
   if (profileDir) return join(profileDir, 'plugin-data', 'dsh-beside')
-  if (typeof ctx.get === 'function') return join(process.cwd(), 'plugin-data', 'dsh-beside')
   return null
 }
 
@@ -366,7 +368,7 @@ export function apply(ctx, config = {}) {
   const bridge = createBridge(ctx, { bindLoopback: defaultLoopback, ...config })
   ctx.effect(() => () => bridge.dispose(), 'beside: network bridge')
 
-  const profileDir = resolveProfileDir(ctx)
+  const profileDir = resolveProfileDir(ctx, config)
   const profilePatchPath = profileDir ? join(profileDir, 'cordis.patch.yml') : null
   const dataDir = resolveDataDir(ctx, config)
   const storagePath = dataDir ? join(dataDir, 'custom-address.json') : null

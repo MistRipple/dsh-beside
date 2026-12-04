@@ -138,6 +138,7 @@ window.__ModuleLoader__.load({
       trustConfirmClear: 'Confirm cleanup',
       trustCancel: 'Cancel',
       trustRemove: 'Remove',
+      trustCandidatesSubhead: 'Available local hosts not yet in trustedHosts',
       trustEmptyAfterClear: 'All entries added by this plugin have been removed cleanly. Restart DeepSeek Harness to apply.',
       trustFailed: 'Could not update cordis.patch.yml. You can still copy the snippet manually.',
       trustUnsupported: 'Existing trustedHosts uses a custom JS expression. Please edit cordis.patch.yml manually.',
@@ -265,6 +266,7 @@ window.__ModuleLoader__.load({
       trustConfirmClear: '确认清理',
       trustCancel: '取消',
       trustRemove: '移除',
+      trustCandidatesSubhead: '可一键补齐的本机候选地址',
       trustEmptyAfterClear: '本插件写入的配置已全部清理还原，重启 DeepSeek Harness 后生效。',
       trustFailed: '写入 cordis.patch.yml 失败，可改用上方复制片段手动配置。',
       trustUnsupported: '检测到现有 trustedHosts 为自定义 JS 表达式，为避免破坏原配置请手动编辑 cordis.patch.yml。',
@@ -1507,12 +1509,17 @@ window.__ModuleLoader__.load({
     function TrustedHostsSection({ state, onStateChange, t }) {
       const cfg = state?.patchConfig
       const entries = Array.isArray(cfg?.entries) ? cfg.entries : []
+      const configuredSet = new Set(entries.map(item => item.authority.toLowerCase()))
+      const extraCandidates = (Array.isArray(state?.pendingTrust) ? state.pendingTrust : [])
+        .filter((entry) => !/^198\.1[89]\./.test(String(entry?.host ?? '')))
+        .map((entry) => ({ authority: `${entry.host}:${state.port}`, iface: entry.interface }))
+        .filter((item) => !configuredSet.has(item.authority.toLowerCase()))
       const managedCount = entries.filter(item => item.managed).length
       const [busy, setBusy] = React.useState(null)
       const [confirmClear, setConfirmClear] = React.useState(false)
       const [notice, setNotice] = React.useState(null)
 
-      if (!DESKTOP || !cfg?.available || (!entries.length && !cfg.needsRestart)) return null
+      if (!DESKTOP || !cfg?.available || (!entries.length && !cfg.needsRestart && !extraCandidates.length)) return null
 
       const run = async (payload, okKey, key) => {
         if (busy) return
@@ -1575,6 +1582,18 @@ window.__ModuleLoader__.load({
                   disabled: busy !== null,
                   onClick: () => void run({ action: 'remove', host: item.authority }, 'trustRemovedNotice', item.authority),
                 }, t('trustRemove'))))),
+          cfg.supported && extraCandidates.length > 0 && h('div', { className: 'beside-divider' },
+            h('div', { className: 'beside-subhead' }, t('trustCandidatesSubhead')),
+            extraCandidates.map((item) => h('div', { key: item.authority, className: 'beside-row' },
+              h('div', { className: 'beside-row-main' },
+                h('span', { className: 'beside-addr', dir: 'ltr' }, item.authority),
+                h('p', { className: 'beside-caption' }, item.iface)),
+              h('div', { className: 'beside-row-actions' },
+                h(ControlButton, {
+                  variant: 'primary',
+                  disabled: busy !== null,
+                  onClick: () => void run({ action: 'add', host: item.authority }, 'trustAddedNotice', `add:${item.authority}`),
+                }, busy === `add:${item.authority}` ? t('trustAutoSetupBusy') : t('trustOneClickAdd')))))),
           notice && h('div', { className: 'beside-card-pad beside-divider' },
             h('p', {
               className: notice.tone === 'error' ? 'beside-error' : 'beside-caption',
