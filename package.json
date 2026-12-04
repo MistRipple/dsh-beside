@@ -33,6 +33,7 @@
     "cloudflared.js",
     "proxy.js",
     "paired-devices.js",
+    "patch-config.js",
     "join-code.js",
     "client.js",
     "switcher.html",

@@ -5,8 +5,8 @@ Open the DSH sessions on your computer from a phone on the same network. **Phone
 ## Install and trust an address
 
 1. No `npm install` is required (all QR dependencies are bundled under `vendor/`). In DSH, open **Plugins → Add plugin** and select this directory for the profile you want to reach. If **Mobile / 移动端** is already installed, open its plugin card and check that it is enabled in that profile.
-2. Open **Phone access** in the sidebar. Choose one of the hostnames or IP addresses shown as awaiting trust. A `.local` name works across DHCP changes when Bonjour or mDNS is available on the network.
-3. Add the chosen authority to the profile's Connection `trustedHosts` and restart the instance. Use the complete value shown in the panel, including the port, for example `studio.local:3080`. When launching a Web profile, you can supply the same value with `dsh --profile web --trusted-host studio.local:3080`.
+2. Open **Mobile / 移动端** in the sidebar. If no host is trusted yet, click **One-click setup / 一键补齐配置** (or **Add to trustedHosts / 一键加入** on any listed `.local:3080` / LAN IP candidate) to safely write `connection.trustedHosts` into the active profile's `cordis.patch.yml` (backed up automatically before first edit), then restart DSH once.
+3. Whenever you want to revert, open the **Trusted hosts config / 信任主机配置** card in the desktop panel and click **Clean up config / 一键清理配置** to remove the entries cleanly. For Web profiles you can also launch with `dsh --profile web --trusted-host studio.local:3080`.
 
 For a Desktop profile, this example goes in the profile's `cordis.patch.yml`. Replace the example authority with the value from your panel. If the profile already overrides the `connection` row, add the authority to its existing list and preserve the rest of that row. Cordis replaces a row's entire `config` when applying a patch. The example includes the shipped recovery and body-size settings for DSH 0.2.3-alpha.2 and preserves startup-supplied trusted hosts.
 

@@ -33,6 +33,7 @@ import { normalizeCustomAddress, loadCustomAddress, saveCustomAddress } from './
 import { createTunnelManager } from './cloudflared.js'
 import { parsePeerTarget, proxyHttp, proxyUpgrade, loadPeers, savePeers } from './proxy.js'
 import { createPairedDeviceStore } from './paired-devices.js'
+import { createPatchConfigManager, isLocalDesktopRequest } from './patch-config.js'
 
 const run = promisify(execFile)
 const JSQR_URL = new URL('./vendor/jsQR.js', import.meta.url)
@@ -373,6 +374,7 @@ export function apply(ctx, config = {}) {
   const peersStoragePath = dataDir ? join(dataDir, 'peers.json') : null
   const pairedStoragePath = dataDir ? join(dataDir, 'paired-devices.json') : null
   const pairedDevices = createPairedDeviceStore({ storagePath: pairedStoragePath })
+  const patchConfigManager = createPatchConfigManager({ patchPath: profilePatchPath, dataDir })
   const tunnel = createTunnelManager({
     storagePath: tunnelStoragePath,
     warn: (error) => ctx.logger?.warn?.(error),
@@ -503,15 +505,26 @@ export function apply(ctx, config = {}) {
     }
   }
 
+  function isAuthorityLiveTrusted(authority) {
+    try {
+      const parsed = new URL(`${endpointProto}//${authority}`)
+      const port = Number(parsed.port || (endpointProto === 'https:' ? 443 : 80))
+      return isTrustedAddress(ctx, endpointProto, parsed.hostname, port)
+    } catch {
+      return false
+    }
+  }
+
   let previousUrl
   let joinCode = null
-  function buildStatePayload() {
+  async function buildStatePayload() {
     const current = bridge.state()
     const url = bridge.service.baseUrl()
     if (url !== previousUrl) {
       joinCode = url === undefined ? null : createJoinCode(url)
       previousUrl = url
     }
+    const patchConfig = await patchConfigManager.readStatus(isAuthorityLiveTrusted)
     return {
       ...current,
       joinCode,
@@ -519,6 +532,7 @@ export function apply(ctx, config = {}) {
       tunnel: tunnel.state(),
       pairedDevices: pairedDevices.list(),
       profilePatchPath,
+      patchConfig,
     }
   }
 
@@ -573,7 +587,7 @@ export function apply(ctx, config = {}) {
     auth: 'required',
     resource: async () => {
       await Promise.all([ensureCustomLoaded(), tunnel.ensureLoaded(), pairedDevices.ensureLoaded()])
-      return Response.json(buildStatePayload(), { headers: { 'Cache-Control': 'no-store' } })
+      return Response.json(await buildStatePayload(), { headers: { 'Cache-Control': 'no-store' } })
     },
   }), 'beside: published addresses')
   ctx.effect(() => ctx.webServer.register({
@@ -608,7 +622,7 @@ export function apply(ctx, config = {}) {
         return
       }
       savedCustom = normalized
-      sendJson(res, 200, buildStatePayload())
+      sendJson(res, 200, await buildStatePayload())
     },
   }), 'beside: custom remote address')
   ctx.effect(() => ctx.webServer.register({
@@ -654,10 +668,10 @@ export function apply(ctx, config = {}) {
             : /invalid cloudflared tunnel token/i.test(String(error?.message))
               ? 'invalid-token'
               : 'tunnel-failed'
-        sendJson(res, code === 'tunnel-failed' ? 500 : 400, { error: code, state: buildStatePayload() })
+        sendJson(res, code === 'tunnel-failed' ? 500 : 400, { error: code, state: await buildStatePayload() })
         return
       }
-      sendJson(res, 200, buildStatePayload())
+      sendJson(res, 200, await buildStatePayload())
     },
   }), 'beside: cloudflared control')
   ctx.effect(() => ctx.webServer.register({
@@ -798,6 +812,48 @@ export function apply(ctx, config = {}) {
       sendJson(res, 200, { devices })
     },
   }), 'beside: paired devices')
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: '/beside/trusted-hosts',
+    auth: 'required',
+    handler: async (req, res) => {
+      if (req.method !== 'POST') {
+        sendJson(res, 405, { error: 'method-not-allowed' }, { Allow: 'POST' })
+        return
+      }
+      if (!isLocalDesktopRequest(req)) {
+        sendJson(res, 403, { error: 'desktop-only' })
+        return
+      }
+      let body
+      try {
+        body = await readJsonBody(req, MAX_CUSTOM_BODY_BYTES)
+      } catch (error) {
+        sendJson(res, error?.code === 'BODY_TOO_LARGE' ? 413 : 400, { error: 'invalid-json' })
+        return
+      }
+      try {
+        await patchConfigManager.update({
+          action: body?.action,
+          hosts: body?.hosts,
+          host: body?.host,
+          liveCheckFn: isAuthorityLiveTrusted,
+        })
+      } catch (error) {
+        const code = error?.code === 'UNSUPPORTED_PATCH_FORMAT'
+          ? 'unsupported-format'
+          : error?.code === 'PATCH_UNAVAILABLE'
+            ? 'patch-unavailable'
+            : error?.code === 'INVALID_ACTION'
+              ? 'invalid-action'
+              : 'invalid-host'
+        sendJson(res, code === 'unsupported-format' ? 409 : 400, { error: code })
+        return
+      }
+      await Promise.all([ensureCustomLoaded(), tunnel.ensureLoaded(), pairedDevices.ensureLoaded()])
+      sendJson(res, 200, await buildStatePayload())
+    },
+  }), 'beside: trusted hosts config')
   ctx.provide('beside', bridge.service)
   const refresh = () => bridge.service.refresh().catch(error => ctx.logger.warn(error))
   ctx.effect(() => {

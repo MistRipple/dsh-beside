@@ -121,6 +121,24 @@ window.__ModuleLoader__.load({
       pairedClearExpired: 'Clear expired',
       pairedPlaceholder: 'e.g. My iPhone',
       pairedNote: 'DSH uses stateless 30-day session cookies without per-device server revocation. Removing an entry clears this list only; to sign out a phone early, clear its site data.',
+      trustAutoSetup: 'One-click setup',
+      trustAutoSetupBusy: 'Writing…',
+      trustOneClickAdd: 'Add to trustedHosts',
+      trustSectionTitle: 'Trusted hosts config',
+      trustSectionHint: 'Managed in this profile’s cordis.patch.yml (auto-backed up before first edit).',
+      trustActive: 'Active',
+      trustPendingRestart: 'Restart to apply',
+      trustRestartBanner: 'Configuration updated. Restart DeepSeek Harness once to apply changes.',
+      trustAddedNotice: 'Added to trustedHosts. Restart DeepSeek Harness once to activate QR pairing.',
+      trustRemovedNotice: 'Updated trustedHosts. Restart DeepSeek Harness once for removal to take effect.',
+      trustClearedNotice: 'Cleared trustedHosts config. Restart DeepSeek Harness once to take effect.',
+      trustClearAll: 'Clean up config',
+      trustConfirmClear: 'Confirm cleanup',
+      trustCancel: 'Cancel',
+      trustRemove: 'Remove',
+      trustEmptyAfterClear: 'All trustedHosts entries have been cleared. Restart DeepSeek Harness to apply.',
+      trustFailed: 'Could not update cordis.patch.yml. You can still copy the snippet manually.',
+      trustUnsupported: 'Existing trustedHosts uses a custom JS expression. Please edit cordis.patch.yml manually.',
     }
     const ZH = {
       phoneAccess: '移动端',
@@ -228,6 +246,24 @@ window.__ModuleLoader__.load({
       pairedClearExpired: '清理已过期',
       pairedPlaceholder: '例如：我的 iPhone',
       pairedNote: 'DSH 底层使用 30 天无状态签名 Cookie，不支持服务端单设备撤销。移除仅清理此处展示记录；如需提前让某台手机退出，请在该手机浏览器清除站点数据。',
+      trustAutoSetup: '一键补齐配置',
+      trustAutoSetupBusy: '正在写入…',
+      trustOneClickAdd: '一键加入',
+      trustSectionTitle: '信任主机配置（trustedHosts）',
+      trustSectionHint: '自动读写当前 profile 的 cordis.patch.yml（首次修改前自动备份原文件）。',
+      trustActive: '已生效',
+      trustPendingRestart: '重启后生效',
+      trustRestartBanner: '配置已写入，请重启一次 DeepSeek Harness 使其生效。',
+      trustAddedNotice: '已写入 trustedHosts，请重启一次 DeepSeek Harness 后即可扫码配对。',
+      trustRemovedNotice: '已更新 trustedHosts，重启 DeepSeek Harness 后生效。',
+      trustClearedNotice: '已一键清理 trustedHosts 配置，重启 DeepSeek Harness 后生效。',
+      trustClearAll: '一键清理配置',
+      trustConfirmClear: '确认清理',
+      trustCancel: '取消',
+      trustRemove: '移除',
+      trustEmptyAfterClear: '已清空 trustedHosts 配置，重启 DeepSeek Harness 后生效。',
+      trustFailed: '写入 cordis.patch.yml 失败，可改用上方复制片段手动配置。',
+      trustUnsupported: '检测到现有 trustedHosts 为自定义 JS 表达式，为避免破坏原配置请手动编辑 cordis.patch.yml。',
     }
 
     function fallbackTranslate(key) {
@@ -1232,6 +1268,25 @@ window.__ModuleLoader__.load({
       return Array.isArray(data?.devices) ? data.devices : null
     }
 
+    async function mutateTrustedHosts(payload) {
+      const response = await fetch(apiUrl('beside/trusted-hosts'), {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      let data = null
+      try { data = await response.json() } catch { /* Non-JSON error body */ }
+      if (!response.ok) {
+        const error = new Error(data?.error || `request failed (${response.status})`)
+        error.status = response.status
+        error.code = data?.error || null
+        throw error
+      }
+      return data
+    }
+
     function formatShortDate(ts) {
       if (!Number.isSafeInteger(ts)) return ''
       try {
@@ -1301,7 +1356,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'beside-row-actions' }, h(CopyButton, { value: url, t })))
     }
 
-    function AddressGroup({ state, t }) {
+    function AddressGroup({ state, onStateChange, t }) {
       const addresses = Array.isArray(state?.addresses) ? state.addresses : []
       const pendingTrust = (Array.isArray(state?.pendingTrust) ? state.pendingTrust : [])
         .filter((entry) => !/^198\.1[89]\./.test(String(entry?.host ?? '')))
@@ -1310,6 +1365,25 @@ window.__ModuleLoader__.load({
       const secondary = addresses.slice(1)
       const hasReadyAddress = Boolean(primary || custom)
       const [mode, setMode] = React.useState(custom ? 'remote' : 'lan')
+      const [trustBusy, setTrustBusy] = React.useState(null)
+      const [trustFeedback, setTrustFeedback] = React.useState(null)
+      const canAutoTrust = DESKTOP && Boolean(state?.patchConfig?.available && state?.patchConfig?.supported)
+
+      const addTrustAuthorities = async (hosts, key) => {
+        if (trustBusy) return
+        setTrustBusy(key)
+        setTrustFeedback(null)
+        try {
+          const snapshot = await mutateTrustedHosts({ action: 'add', hosts })
+          onStateChange?.(snapshot)
+          setTrustFeedback({ tone: 'ok', text: t('trustAddedNotice') })
+        } catch (err) {
+          const text = err?.code === 'unsupported-format' ? t('trustUnsupported') : t('trustFailed')
+          setTrustFeedback({ tone: 'error', text })
+        } finally {
+          setTrustBusy(null)
+        }
+      }
 
       React.useEffect(() => {
         if (custom && !primary) setMode('remote')
@@ -1376,23 +1450,43 @@ window.__ModuleLoader__.load({
 
       // Show awaiting-trustedHosts guidance only during initial setup when no working address is ready yet.
       const primaryCandidate = pendingTrust[0] ? `${pendingTrust[0].host}:${state.port}` : null
+      const configuredSet = new Set(state?.patchConfig?.configuredHosts ?? [])
       const trustSnippet = primaryCandidate
         ? `- id: connection\n  inject: [webStartup]\n  config:\n    trustedHosts: !!js (['${primaryCandidate}']).concat(ctx.webStartup.trustedHosts ?? [])`
         : null
       const trustBlock = hasReadyAddress || pendingTrust.length === 0 ? null : h('section', { className: 'beside-section' },
-        h('div', { className: 'beside-section-head' }, h('h2', null, t('pendingTrustTitle'))),
+        h('div', { className: 'beside-section-head' },
+          h('h2', null, t('pendingTrustTitle')),
+          canAutoTrust && primaryCandidate && !configuredSet.has(primaryCandidate.toLowerCase()) && h(ControlButton, {
+            variant: 'primary',
+            disabled: trustBusy !== null,
+            onClick: () => void addTrustAuthorities([primaryCandidate], '__primary__'),
+          }, trustBusy === '__primary__' ? t('trustAutoSetupBusy') : t('trustAutoSetup'))),
         h('div', { className: 'beside-card' },
           h('div', { className: 'beside-card-pad' },
             h('p', { className: 'beside-muted' }, t('pendingTrustHint')),
             state?.profilePatchPath && h('p', { className: 'beside-caption', style: { marginTop: '6px' } },
-              t('pendingTrustConfigLabel'), ': ', h('code', { dir: 'ltr' }, state.profilePatchPath))),
+              t('pendingTrustConfigLabel'), ': ', h('code', { dir: 'ltr' }, state.profilePatchPath)),
+            trustFeedback && h('p', {
+              className: trustFeedback.tone === 'error' ? 'beside-error' : 'beside-caption',
+              style: { marginTop: '8px', fontWeight: 500 },
+              role: trustFeedback.tone === 'error' ? 'alert' : 'status',
+            }, trustFeedback.text)),
           pendingTrust.map((entry) => {
             const authority = `${entry.host}:${state.port}`
+            const alreadyConfigured = configuredSet.has(authority.toLowerCase())
             return h('div', { className: 'beside-row beside-divider', key: `${entry.interface}:${entry.host}` },
               h('div', { className: 'beside-row-main' },
-                h('div', { className: 'beside-addr', dir: 'ltr' }, authority),
+                h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
+                  h('div', { className: 'beside-addr', dir: 'ltr' }, authority),
+                  alreadyConfigured && h('span', { className: 'beside-badge', 'data-tone': 'warn' }, t('trustPendingRestart'))),
                 h('p', { className: 'beside-caption' }, entry.interface)),
               h('div', { className: 'beside-row-actions' },
+                canAutoTrust && !alreadyConfigured && h(ControlButton, {
+                  variant: 'primary',
+                  disabled: trustBusy !== null,
+                  onClick: () => void addTrustAuthorities([authority], authority),
+                }, trustBusy === authority ? t('trustAutoSetupBusy') : t('trustOneClickAdd')),
                 h(CopyButton, { value: authority, t })))
           }),
           trustSnippet && h('div', { className: 'beside-row beside-divider' },
@@ -1404,6 +1498,85 @@ window.__ModuleLoader__.load({
       return h(React.Fragment, null,
         h('section', { className: 'beside-section' }, mainCard),
         trustBlock)
+    }
+
+    function TrustedHostsSection({ state, onStateChange, t }) {
+      const cfg = state?.patchConfig
+      const entries = Array.isArray(cfg?.entries) ? cfg.entries : []
+      const [busy, setBusy] = React.useState(null)
+      const [confirmClear, setConfirmClear] = React.useState(false)
+      const [notice, setNotice] = React.useState(null)
+
+      if (!DESKTOP || !cfg?.available || (!entries.length && !cfg.needsRestart)) return null
+
+      const run = async (payload, okKey, key) => {
+        if (busy) return
+        setBusy(key)
+        setNotice(null)
+        try {
+          const snapshot = await mutateTrustedHosts(payload)
+          onStateChange?.(snapshot)
+          setConfirmClear(false)
+          setNotice({ tone: 'ok', text: t(okKey) })
+        } catch (err) {
+          const text = err?.code === 'unsupported-format' ? t('trustUnsupported') : t('trustFailed')
+          setNotice({ tone: 'error', text })
+        } finally {
+          setBusy(null)
+        }
+      }
+
+      return h('section', { className: 'beside-section' },
+        h('div', { className: 'beside-section-head' },
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
+            h('h2', null, t('trustSectionTitle')),
+            entries.length > 0 && h('span', { className: 'beside-badge', 'data-tone': 'accent' }, String(entries.length))),
+          cfg.supported && entries.length > 0 && (confirmClear
+            ? h('div', { className: 'beside-btn-group' },
+              h(ControlButton, {
+                variant: 'danger',
+                disabled: busy !== null,
+                onClick: () => void run({ action: 'clear' }, 'trustClearedNotice', '__clear__'),
+              }, busy === '__clear__' ? t('trustAutoSetupBusy') : t('trustConfirmClear')),
+              h(ControlButton, {
+                variant: 'ghost',
+                disabled: busy !== null,
+                onClick: () => setConfirmClear(false),
+              }, t('trustCancel')))
+            : h(ControlButton, {
+              variant: 'danger',
+              disabled: busy !== null,
+              onClick: () => setConfirmClear(true),
+            }, t('trustClearAll')))),
+        h('div', { className: 'beside-card' },
+          cfg.needsRestart && h('div', { className: 'beside-caution', style: { margin: '12px 16px 0' }, role: 'status' },
+            h(CautionIcon, { className: 'beside-caution-icon' }),
+            h('span', null, t('trustRestartBanner'))),
+          entries.length === 0
+            ? h('div', { className: 'beside-card-pad' },
+              h('p', { className: 'beside-muted' }, t('trustEmptyAfterClear')))
+            : entries.map((item) => h('div', { key: item.authority, className: 'beside-row' },
+              h('div', { className: 'beside-row-main' },
+                h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
+                  h('span', { className: 'beside-addr', dir: 'ltr' }, item.authority),
+                  h('span', { className: 'beside-badge', 'data-tone': item.active ? 'ready' : 'warn' },
+                    item.active && h('span', { className: 'beside-dot', 'aria-hidden': true }),
+                    item.active ? t('trustActive') : t('trustPendingRestart')))),
+              cfg.supported && h('div', { className: 'beside-row-actions' },
+                h(ControlButton, {
+                  variant: 'ghost',
+                  disabled: busy !== null,
+                  onClick: () => void run({ action: 'remove', host: item.authority }, 'trustRemovedNotice', item.authority),
+                }, t('trustRemove'))))),
+          notice && h('div', { className: 'beside-card-pad beside-divider' },
+            h('p', {
+              className: notice.tone === 'error' ? 'beside-error' : 'beside-caption',
+              role: notice.tone === 'error' ? 'alert' : 'status',
+            }, notice.text)),
+          h('div', { className: 'beside-card-pad beside-divider' },
+            h('p', { className: 'beside-caption' }, t('trustSectionHint')),
+            cfg.patchPath && h('p', { className: 'beside-caption', style: { marginTop: '4px' } },
+              h('code', { dir: 'ltr' }, cfg.patchPath)))))
     }
 
     function PairedDevicesSection({ devices, onDevicesChange, t }) {
@@ -1755,6 +1928,23 @@ window.__ModuleLoader__.load({
               h('span', null, t('remoteUntrustedHint').replace('{authority}', custom.authority)),
               h('div', { className: 'beside-caution-row' },
                 h('code', { className: 'beside-inline-code', dir: 'ltr' }, custom.authority),
+                DESKTOP && state?.patchConfig?.available && state?.patchConfig?.supported && !(state.patchConfig.configuredHosts ?? []).includes(custom.authority.toLowerCase()) && h(ControlButton, {
+                  variant: 'primary',
+                  disabled: saving,
+                  onClick: () => {
+                    setSaving(true)
+                    setFeedback(null)
+                    void mutateTrustedHosts({ action: 'add', host: custom.authority })
+                      .then((snap) => {
+                        onStateChange(snap)
+                        setFeedback({ tone: 'ok', text: t('trustAddedNotice') })
+                      })
+                      .catch((err) => {
+                        setFeedback({ tone: 'error', text: err?.code === 'unsupported-format' ? t('trustUnsupported') : t('trustFailed') })
+                      })
+                      .finally(() => setSaving(false))
+                  },
+                }, t('trustOneClickAdd')),
                 h(CopyButton, { value: custom.authority, t })))),
           DESKTOP && h(TunnelSubsection, { tunnel: state?.tunnel, onStateChange, t }),
           h('details', { className: 'beside-disclosure' },
@@ -1835,7 +2025,7 @@ window.__ModuleLoader__.load({
           h('p', { className: 'beside-error', role: 'alert' }, t('readFailed')),
           h('div', { className: 'beside-row-actions' }, h(ControlButton, { onClick: load }, t('retry'))))
       } else {
-        addressContent = h(AddressGroup, { state, t })
+        addressContent = h(AddressGroup, { state, onStateChange: setState, t })
       }
 
       const handleApproved = React.useCallback((info) => {
@@ -1859,6 +2049,7 @@ window.__ModuleLoader__.load({
         DESKTOP && props.approval ? h(props.approval, { remoteConnection, t, onApproved: handleApproved }) : null,
         DESKTOP && !busy && !error && state && h(PairedDevicesSection, { devices: state.pairedDevices, onDevicesChange: handlePairedChange, t }),
         !busy && !error && state && h(CustomAddressSection, { state, onStateChange: setState, t }),
+        DESKTOP && !busy && !error && state && h(TrustedHostsSection, { state, onStateChange: setState, t }),
         h(StepsGroup, { t, canReview: DESKTOP && Boolean(remoteConnection) }))
 
       if (embedded) {
