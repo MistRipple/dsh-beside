@@ -1,0 +1,2090 @@
+/**
+ * dsh-beside settings panel, plugin config view, and mobile server switcher.
+ *
+ * The panel reports addresses a phone can reach and the steps to pair one. It
+ * keeps no credential and performs no approval itself. Desktop-only approval is
+ * supplied by the optional remote-connection extension when its owner gate is open.
+ */
+window.__ModuleLoader__.load({
+  id: '@local/dsh-beside',
+  factory(require) {
+    const React = require('react')
+    const { createPortal } = require('react-dom')
+    const h = React.createElement
+
+    const PANEL_ID = 'beside'
+    const DESKTOP = 'dshDesktop' in globalThis
+
+    const EN = {
+      phoneAccess: 'Phone access',
+      switchServers: 'Switch server',
+      openServerList: 'Open server list',
+      serverSwitchDesc: 'Switch between multiple DSH servers in one tab. Each server manages its own sign-in and sessions.',
+      currentServer: 'Current server',
+      subtitle: 'Open the sessions on this computer from a phone on the same Wi-Fi.',
+      loading: 'Checking addresses…',
+      retry: 'Retry',
+      readFailed: 'Could not load the current addresses. Check the connection and retry.',
+      readFailedHttp: 'Could not load the current addresses (HTTP {status}).',
+      addressesTitle: 'Phone access',
+      otherAddresses: 'Other local addresses',
+      noAddresses: 'No address is available yet. Check the computer’s network connection, then refresh.',
+      addressStable: 'Stable .local address',
+      addressStableHint: 'Stays the same after DHCP IP changes.',
+      copy: 'Copy',
+      copying: 'Copying…',
+      copied: 'Copied',
+      copyFailed: 'Could not copy the address. Select the address and copy it manually.',
+      copyAddress: 'Copy {url}',
+      qrTitle: 'Scan with your phone',
+      qrHint: 'Open this address with your phone’s camera, then pair once to use the same sessions.',
+      pendingTrustTitle: 'Awaiting trustedHosts',
+      pendingTrustHint: 'Add the host and port below to connection.trustedHosts in your profile, then restart DSH.',
+      pairingTitle: 'How to connect',
+      pairingPhone: 'On the same Wi-Fi, scan the QR code or open a phone address, then tap “Request to pair”.',
+      pairingBrowser: 'Open Settings → Remote connection in a signed-in browser on this computer and approve the matching code.',
+      pairingDesktop: 'Compare the pairing code on your phone with the request above and approve if it matches.',
+      pairingHome: 'Once sessions load, use your phone browser’s Add to Home Screen to keep a permanent shortcut.',
+      stableNote: 'Prefer the .local address when available: it keeps working if this computer’s IP changes.',
+      securityNote: 'Beside never issues credentials; pairing approval always stays on this computer.',
+      refresh: 'Refresh',
+      published: 'Ready',
+      notPublished: 'Not published',
+      qrTabRemote: 'Remote',
+      qrTabLan: 'Local Wi-Fi',
+      remoteBadge: 'Remote address',
+      remoteQrTitle: 'Scan for remote access',
+      remoteQrHint: 'Scan with your phone from any network. Native DSH pairing and trust still apply.',
+      remoteTitle: 'Remote access (custom address)',
+      remoteSubtitle: 'Outside your local Wi-Fi, connect via Cloudflare Tunnel, Tailscale Serve, FRP, or your own reverse proxy.',
+      localTargetLabel: 'Local forwarding target',
+      localTargetFixed: 'Fixed port',
+      localTargetHint: 'Point your tunnel or reverse proxy to this address so it stays valid across DSH restarts and Wi-Fi changes.',
+      remoteInputLabel: 'Your external DSH URL',
+      remotePlaceholder: 'https://dsh.example.com',
+      remoteSave: 'Save',
+      remoteSaving: 'Saving…',
+      remoteClear: 'Clear',
+      remoteSaved: 'Saved.',
+      remoteCleared: 'Custom remote address cleared.',
+      remoteTrusted: 'Trusted',
+      remoteUntrusted: 'Awaiting trustedHosts',
+      remoteUntrustedHint: 'Add {authority} to connection.trustedHosts in this profile and restart DSH to enable QR pairing and switching.',
+      remoteInvalid: 'Enter a clean HTTP or HTTPS URL without credentials, query parameters, or fragments.',
+      remoteSaveFailed: 'Could not save the remote address. Check the connection and try again.',
+      remoteRestartNeeded: 'Restart DSH Desktop once to activate the new remote-address endpoint.',
+      remoteFromConfig: 'Loaded from profile config (cordis.patch.yml). Saving here overrides it for this profile.',
+      remoteGuideToggle: 'Need a fixed remote address? View setup options',
+      remoteGuideTailscale: 'Tailscale (free, no domain required): run tailscale serve --https=443 {target}, add the generated <host>.ts.net hostname to trustedHosts, and paste the URL above.',
+      remoteGuideCf: 'Cloudflare Named Tunnel (own domain, free HTTPS): create a tunnel in Cloudflare Zero Trust pointing your domain to {target}, add that domain to trustedHosts, and paste the Tunnel Token below to start with one click.',
+      tunnelTitle: 'Cloudflare Tunnel (one-click)',
+      tunnelStatusRunning: 'Connected',
+      tunnelStatusStarting: 'Connecting…',
+      tunnelStatusStopped: 'Stopped',
+      tunnelStatusError: 'Error',
+      tunnelNotInstalled: 'cloudflared was not found on this machine. Install it (e.g. brew install cloudflared) to enable one-click launch.',
+      tunnelTokenLabel: 'Tunnel Token',
+      tunnelTokenPlaceholder: 'Paste Cloudflare Tunnel Token (eyJ…)',
+      tunnelTokenSavedPlaceholder: 'Token saved (leave blank to keep current token)',
+      tunnelAutoStart: 'Start automatically with DSH',
+      tunnelStart: 'Start tunnel',
+      tunnelStop: 'Stop tunnel',
+      tunnelSaveStart: 'Save & start',
+      tunnelSave: 'Save',
+      tunnelClear: 'Clear token',
+      tunnelSaved: 'Tunnel settings saved.',
+      tunnelStarted: 'Cloudflare Tunnel starting…',
+      tunnelStopped: 'Cloudflare Tunnel stopped.',
+      tunnelCleared: 'Tunnel token removed.',
+      tunnelInvalidToken: 'Invalid Cloudflare Tunnel Token format.',
+      tunnelMissingToken: 'Enter a Cloudflare Tunnel Token first.',
+      tunnelFailed: 'Could not update Cloudflare Tunnel. Check the token and try again.',
+      pendingTrustConfigLabel: 'Profile config file',
+      pendingTrustSnippetLabel: 'Copy trustedHosts config snippet',
+      pairedTitle: 'Paired devices',
+      pairedEmpty: 'No paired devices recorded yet. Once a paired phone opens DSH, it appears here automatically.',
+      pairedActive: 'Active',
+      pairedIdle: 'Paired',
+      pairedExpired: 'Expired',
+      pairedPwa: 'Home Screen App',
+      pairedAt: 'Paired {time}',
+      pairedExpires: 'Expires {time}',
+      pairedLastSeen: 'Last active {time}',
+      pairedJustNow: 'just now',
+      pairedMinutesAgo: '{n}m ago',
+      pairedHoursAgo: '{n}h ago',
+      pairedDaysAgo: '{n}d ago',
+      pairedRename: 'Rename',
+      pairedRemove: 'Remove',
+      pairedSave: 'Save',
+      pairedCancel: 'Cancel',
+      pairedClearExpired: 'Clear expired',
+      pairedPlaceholder: 'e.g. My iPhone',
+      pairedNote: 'DSH uses stateless 30-day session cookies without per-device server revocation. Removing an entry clears this list only; to sign out a phone early, clear its site data.',
+    }
+    const ZH = {
+      phoneAccess: '移动端',
+      switchServers: '切换服务器',
+      openServerList: '打开服务器列表',
+      serverSwitchDesc: '在同一标签页切换多台 DSH 服务器，每台独立管理登录与会话记录。',
+      currentServer: '当前服务器',
+      subtitle: '在同一 Wi-Fi 下，用手机打开这台电脑上的 DSH 会话。',
+      loading: '正在检查可用地址…',
+      retry: '重试',
+      readFailed: '无法读取当前地址，请检查连接后重试。',
+      readFailedHttp: '无法读取当前地址（HTTP {status}）。',
+      addressesTitle: '访问地址',
+      otherAddresses: '其他局域网地址',
+      noAddresses: '当前没有可用地址。请检查电脑的网络连接与 trustedHosts 配置，然后刷新。',
+      addressStable: '固定 .local 地址',
+      addressStableHint: '电脑更换局域网 IP 后仍可直接访问。',
+      copy: '复制',
+      copying: '复制中…',
+      copied: '已复制',
+      copyFailed: '复制失败，请选中地址手动复制。',
+      copyAddress: '复制 {url}',
+      qrTitle: '手机扫码打开',
+      qrHint: '用手机系统相机扫码打开地址，首次配对后即可同步使用桌面会话。',
+      pendingTrustTitle: '待加入 trustedHosts 的主机',
+      pendingTrustHint: '将下方主机名（含端口）加入当前 profile 的 connection.trustedHosts 并重启 DSH。',
+      pairingTitle: '连接步骤',
+      stableNote: '优先保存 .local 地址：电脑更换局域网 IP 后无需重新收藏。',
+      securityNote: '本插件不签发凭据，配对审批始终在电脑端完成。',
+      pairingPhone: '手机与电脑连接同一 Wi-Fi，扫码或打开上方地址，在登录页点击「申请配对」。',
+      pairingBrowser: '在电脑端已登录的浏览器中打开「设置 → 远程连接」，核对配对码后批准请求。',
+      pairingDesktop: '核对手机显示的配对码与上方「配对请求」一致后，点击批准。',
+      pairingHome: '进入对话后，可使用手机浏览器的「添加到主屏幕」作为固定入口。',
+      refresh: '刷新',
+      published: '已就绪',
+      notPublished: '未发布',
+      qrTabRemote: '远程地址',
+      qrTabLan: '局域网',
+      remoteBadge: '远程地址',
+      remoteQrTitle: '远程扫码打开',
+      remoteQrHint: '在任意网络下用手机扫码打开，同样沿用 DSH 原生配对审批与信任校验。',
+      remoteTitle: '远程访问（自定义地址）',
+      remoteSubtitle: '不在同一局域网时，可通过 Cloudflare Tunnel、Tailscale Serve、FRP 或自有反向代理接入，并在此配置访问地址。',
+      localTargetLabel: '本机转发目标',
+      localTargetFixed: '固定端口',
+      localTargetHint: '将你的隧道或反向代理指向此地址，重启 DSH 或切换 Wi-Fi 均无需修改。',
+      remoteInputLabel: '你的远程访问地址',
+      remotePlaceholder: 'https://dsh.example.com',
+      remoteSave: '保存',
+      remoteSaving: '保存中…',
+      remoteClear: '清除',
+      remoteSaved: '已保存远程地址。',
+      remoteCleared: '已清除自定义远程地址。',
+      remoteTrusted: '已信任',
+      remoteUntrusted: '待加入 trustedHosts',
+      remoteUntrustedHint: '请将 {authority} 加入当前 profile 的 connection.trustedHosts 并重启 DSH，生效后即可扫码配对与跨机切换。',
+      remoteInvalid: '请输入干净的 HTTP 或 HTTPS 地址（不要包含账号密码、查询参数或片段）。',
+      remoteSaveFailed: '保存远程地址失败，请检查连接后重试。',
+      remoteRestartNeeded: '请先重启一次桌面 DSH 以加载新版后端接口，再保存远程地址。',
+      remoteFromConfig: '当前地址来自 profile 配置（cordis.patch.yml）；在此保存将覆盖该值。',
+      remoteGuideToggle: '如何获取固定远程地址？查看免费接入方案',
+      remoteGuideTailscale: 'Tailscale（免费免域名、地址永久固定）：安装后运行 tailscale serve --https=443 {target}，将生成的 <设备>.ts.net 加入 trustedHosts 并填入上方。',
+      remoteGuideCf: 'Cloudflare 命名隧道（自有域名免费 HTTPS）：在 Cloudflare Zero Trust 新建 Tunnel 把自有域名指向 {target}，将域名加入 trustedHosts，并在下方粘贴 Tunnel Token 即可一键启停。',
+      tunnelTitle: 'Cloudflare Tunnel 一键启停',
+      tunnelStatusRunning: '已连接',
+      tunnelStatusStarting: '连接中…',
+      tunnelStatusStopped: '未启动',
+      tunnelStatusError: '连接异常',
+      tunnelNotInstalled: '本机未检测到 cloudflared。安装后（macOS 可执行 brew install cloudflared）即可在面板中一键启停。',
+      tunnelTokenLabel: 'Tunnel Token',
+      tunnelTokenPlaceholder: '粘贴 Cloudflare Tunnel Token（eyJ…）',
+      tunnelTokenSavedPlaceholder: '已保存 Token（留空则保持当前 Token 不变）',
+      tunnelAutoStart: '随 DSH 启动自动连接',
+      tunnelStart: '启动隧道',
+      tunnelStop: '停止隧道',
+      tunnelSaveStart: '保存并启动',
+      tunnelSave: '保存配置',
+      tunnelClear: '清除 Token',
+      tunnelSaved: '隧道配置已保存。',
+      tunnelStarted: '正在启动 Cloudflare Tunnel…',
+      tunnelStopped: 'Cloudflare Tunnel 已停止。',
+      tunnelCleared: '已清除 Tunnel Token。',
+      tunnelInvalidToken: 'Tunnel Token 格式无效，请粘贴完整的 Cloudflare Tunnel Token。',
+      tunnelMissingToken: '请先填入 Cloudflare Tunnel Token。',
+      tunnelFailed: 'Cloudflare Tunnel 操作失败，请检查 Token 或网络后重试。',
+      pendingTrustConfigLabel: '配置文件路径',
+      pendingTrustSnippetLabel: '复制 trustedHosts 配置片段',
+      pairedTitle: '已配对设备',
+      pairedEmpty: '暂未记录已配对设备。已配对的手机打开或刷新一次 DSH 后会自动出现在这里。',
+      pairedActive: '在线',
+      pairedIdle: '已配对',
+      pairedExpired: '已过期',
+      pairedPwa: '主屏幕 App',
+      pairedAt: '配对于 {time}',
+      pairedExpires: '有效期至 {time}',
+      pairedLastSeen: '最近活跃 {time}',
+      pairedJustNow: '刚刚',
+      pairedMinutesAgo: '{n} 分钟前',
+      pairedHoursAgo: '{n} 小时前',
+      pairedDaysAgo: '{n} 天前',
+      pairedRename: '备注',
+      pairedRemove: '移除',
+      pairedSave: '保存',
+      pairedCancel: '取消',
+      pairedClearExpired: '清理已过期',
+      pairedPlaceholder: '例如：我的 iPhone',
+      pairedNote: 'DSH 底层使用 30 天无状态签名 Cookie，不支持服务端单设备撤销。移除仅清理此处展示记录；如需提前让某台手机退出，请在该手机浏览器清除站点数据。',
+    }
+
+    function fallbackTranslate(key) {
+      const language = typeof globalThis.__BESIDE_LOCALE__ === 'string'
+        ? globalThis.__BESIDE_LOCALE__
+        : globalThis.navigator?.language ?? ''
+      return /^zh/i.test(language) ? ZH[key] ?? key : EN[key] ?? key
+    }
+
+    function displayHost(loc = globalThis.location) {
+      if (!loc) return ''
+      const port = loc.port ?? ''
+      if (!port || port === '80' || port === '443' || port === '3080') {
+        return loc.hostname || loc.host || ''
+      }
+      return loc.host || loc.hostname || ''
+    }
+
+    function activeProxyPeerId(loc = globalThis.location) {
+      const match = String(loc?.pathname ?? '').match(/^\/beside\/s\/(s-[a-z0-9]+)(?:\/|$)/i)
+      return match ? match[1] : null
+    }
+
+    function displayServerName(loc = globalThis.location) {
+      const peerId = activeProxyPeerId(loc)
+      try {
+        if (peerId) {
+          const rows = JSON.parse(localStorage.getItem('beside.servers.v1') || '[]')
+          const match = Array.isArray(rows)
+            ? rows.find(row => row?.id === peerId || row?.proxyPath === `/beside/s/${peerId}/`)
+            : null
+          if (match?.label) return match.label
+        } else {
+          const homeRemark = (localStorage.getItem('beside.servers.homeLabel.v1') || '').trim()
+          if (homeRemark) return homeRemark
+        }
+      } catch { /* Storage unavailable. */ }
+      return displayHost(loc)
+    }
+
+    function switcherHref() {
+      if (activeProxyPeerId(globalThis.location)) {
+        return new URL('/beside/servers', globalThis.location.origin).href
+      }
+      return new URL('beside/servers', document.baseURI).href
+    }
+
+    // Scoped styles for the mobile top-right header server switcher (mounted via shell.overlay).
+    // Aligns pixel-for-pixel with DSH's 28px header controls (ExpandButton & AgentPresetSeat).
+    // Also locks root overscroll to curb mobile browser swipe-back/forward and pull-to-refresh.
+    const headerSwitchStyles = `
+      html, body {
+        overscroll-behavior: none;
+        overscroll-behavior-x: none;
+        overscroll-behavior-y: none;
+      }
+      .beside-header-switch {
+        position: relative;
+        order: -1;
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        box-sizing: border-box;
+        height: 28px;
+        max-width: min(36vw, 152px);
+        padding: 0 7px 0 8px;
+        border: 0.5px solid var(--dsw-alias-border-l2, rgba(0, 0, 0, 0.1));
+        border-radius: var(--dsw-radius-sm, 8px);
+        background: var(--dsw-alias-fill-tsp-secondary, color-mix(in srgb, var(--dsw-alias-label-primary, currentColor) 4%, transparent));
+        color: var(--dsw-alias-label-primary, inherit);
+        font-family: var(--dsw-font-family, inherit);
+        font-size: 12px;
+        font-weight: 500;
+        line-height: 16px;
+        text-decoration: none;
+        white-space: nowrap;
+        cursor: pointer;
+        user-select: none;
+        -webkit-tap-highlight-color: transparent;
+        touch-action: manipulation;
+        transition: background var(--ds-transition-duration-fast, 0.1s) var(--ds-ease-in-out, ease),
+                    border-color var(--ds-transition-duration-fast, 0.1s) var(--ds-ease-in-out, ease);
+      }
+      /* Expand touch target vertically to ~42px without stretching DSH's 30px titleRow. */
+      .beside-header-switch::after {
+        content: '';
+        position: absolute;
+        inset: -7px -2px;
+      }
+      [data-conversation-header-corner] > .beside-header-switch:not(:only-child) {
+        margin-inline-end: 6px;
+      }
+      :not([data-conversation-header-corner]) > .beside-header-switch {
+        margin-inline-start: auto;
+        margin-inline-end: -16px;
+      }
+      @media (hover: hover) {
+        .beside-header-switch:hover {
+          background: var(--dsw-alias-interactive-bg-hover, rgba(38, 49, 72, 0.06));
+          border-color: var(--dsw-alias-border-l3, rgba(0, 0, 0, 0.14));
+        }
+      }
+      .beside-header-switch:active {
+        background: var(--dsw-alias-interactive-bg-active, rgba(38, 49, 72, 0.1));
+      }
+      .beside-header-switch:focus-visible {
+        outline: 2px solid var(--dsw-alias-state-business-primary, #4176e6);
+        outline-offset: 2px;
+      }
+      .beside-header-dot {
+        flex: none;
+        width: 6px;
+        height: 6px;
+        border-radius: 999px;
+        background: var(--dsw-alias-state-success-primary, #22c55e);
+        box-shadow: 0 0 0 2px color-mix(in srgb, var(--dsw-alias-state-success-primary, #22c55e) 18%, transparent);
+      }
+      .beside-header-host {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        letter-spacing: -0.005em;
+      }
+      .beside-header-chevron {
+        flex: none;
+        color: var(--dsw-alias-label-caption, var(--dsw-alias-label-secondary, currentColor));
+      }
+      @media (max-width: 380px) {
+        .beside-header-switch {
+          max-width: min(33vw, 118px);
+          padding: 0 6px 0 7px;
+          gap: 4px;
+        }
+      }
+    `
+
+    const styles = `
+      .beside {
+        color: var(--dsw-alias-label-primary);
+        font-family: var(--dsw-font-family, inherit);
+        font-size: 13px;
+        line-height: 20px;
+        min-width: 0;
+        container-type: inline-size;
+      }
+      .beside-page {
+        width: 100%;
+        height: 100%;
+        min-width: 0;
+        min-height: 0;
+        overflow-x: hidden;
+        overflow-y: auto;
+        scrollbar-gutter: stable;
+        background: var(--dsw-alias-bg-base);
+      }
+      .beside-page-inner {
+        box-sizing: border-box;
+        width: 100%;
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 0 clamp(24px, 4vw, 48px) 48px;
+      }
+      @media (max-width: 767px) {
+        .beside-page-inner { padding-inline: 20px; }
+      }
+      .beside-embedded {
+        width: 100%;
+        max-width: 720px;
+        min-width: 0;
+      }
+      .beside h1, .beside h2, .beside h3, .beside p, .beside ol { margin: 0; }
+      .beside h1 { font-size: 20px; font-weight: 500; line-height: 28px; color: var(--dsw-alias-label-primary); }
+      .beside h2 { font-size: 14px; font-weight: 500; line-height: 20px; color: var(--dsw-alias-label-primary); }
+      .beside h3 { font-size: 13px; font-weight: 500; line-height: 20px; color: var(--dsw-alias-label-primary); }
+
+      .beside .beside-page-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px 16px;
+        flex-wrap: wrap;
+        padding-top: 28px;
+        margin-bottom: 24px;
+      }
+      .beside .beside-page-title {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-width: 0;
+      }
+      .beside .beside-logo {
+        display: grid;
+        place-items: center;
+        flex: none;
+        width: 38px;
+        height: 38px;
+        border-radius: var(--dsw-radius-md, 12px);
+        border: 0.5px solid var(--dsw-alias-border-l2);
+        background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-2));
+        color: var(--dsw-alias-label-primary);
+      }
+      .beside .beside-page-sub { margin-top: 2px; }
+      .beside .beside-head-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex: none;
+      }
+
+      .beside .beside-muted {
+        color: var(--dsw-alias-label-secondary);
+        font-size: 12.5px;
+        line-height: 18px;
+        overflow-wrap: anywhere;
+      }
+      .beside .beside-caption {
+        color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary));
+        font-size: 12px;
+        line-height: 18px;
+        overflow-wrap: anywhere;
+      }
+
+      .beside .beside-stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+      .beside .beside-section { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+      .beside .beside-section-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px 12px;
+        min-height: 24px;
+      }
+
+      /* Official DSH settings card surface (mirrors RemoteConnectionSection) */
+      .beside .beside-card {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        box-sizing: border-box;
+        border: 0.5px solid var(--dsw-alias-settings-card-stroke, var(--dsw-alias-border-l3));
+        border-radius: var(--dsw-radius-lg, 16px);
+        background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-2));
+        overflow: hidden;
+      }
+      .beside .beside-card-pad { padding: 16px; }
+      .beside .beside-divider { border-top: 0.5px solid var(--dsw-alias-border-l2); }
+
+      /* Hero QR + primary address layout */
+      .beside .beside-hero {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        align-items: center;
+        gap: 20px;
+        padding: 18px;
+      }
+      .beside .beside-qr-frame {
+        display: grid;
+        place-items: center;
+        width: 148px;
+        height: 148px;
+        padding: 8px;
+        box-sizing: border-box;
+        background: #ffffff;
+        border-radius: var(--dsw-radius-md, 12px);
+        border: 0.5px solid rgba(0, 0, 0, 0.08);
+        flex: none;
+      }
+      .beside .beside-qr-frame img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        border-radius: 4px;
+      }
+      .beside .beside-hero-body {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        min-width: 0;
+      }
+      .beside .beside-hero-title {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      /* Official link preview row (mirrors RemoteConnectionSection .linkRow) */
+      .beside .beside-link-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+      .beside .beside-link-box {
+        display: flex;
+        align-items: center;
+        flex: 1;
+        min-width: 0;
+        min-height: 32px;
+        padding: 4px 10px;
+        box-sizing: border-box;
+        border: 0.5px solid var(--dsw-alias-border-l2);
+        border-radius: var(--dsw-radius-sm, 8px);
+        background: var(--dsw-alias-bg-base);
+      }
+      .beside .beside-addr {
+        font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace);
+        font-size: 12px;
+        line-height: 18px;
+        color: var(--dsw-alias-label-primary);
+        overflow-wrap: anywhere;
+      }
+
+      .beside .beside-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px 14px;
+        padding: 12px 16px;
+        min-height: 28px;
+        min-width: 0;
+      }
+      .beside .beside-row + .beside-row { border-top: 0.5px solid var(--dsw-alias-border-l2); }
+      .beside .beside-row-main { min-width: 0; flex: 1 1 200px; display: flex; flex-direction: column; gap: 2px; }
+      .beside .beside-row-actions { display: flex; align-items: center; gap: 8px; flex: none; margin-inline-start: auto; }
+      .beside .beside-subhead {
+        padding: 10px 16px 4px;
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary));
+      }
+
+      /* Status badges */
+      .beside .beside-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 11.5px;
+        font-weight: 500;
+        line-height: 16px;
+        white-space: nowrap;
+        background: var(--dsw-alias-bg-module-platform, var(--dsw-alias-bg-layer-1));
+        color: var(--dsw-alias-label-secondary);
+      }
+      .beside .beside-badge[data-tone='ready'] {
+        background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent);
+        color: var(--dsw-alias-state-success-primary);
+      }
+      .beside .beside-badge[data-tone='accent'] {
+        background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 12%, transparent);
+        color: var(--dsw-alias-state-business-primary);
+      }
+      .beside .beside-badge[data-tone='warn'] {
+        background: var(--dsw-alias-state-warn-tertiary);
+        color: var(--dsw-alias-state-warn-label, var(--dsw-alias-state-warn-primary));
+      }
+      .beside .beside-badge[data-tone='error'] {
+        background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 12%, transparent);
+        color: var(--dsw-alias-state-error-primary);
+      }
+      .beside .beside-check {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 12.5px;
+        color: var(--dsw-alias-label-secondary);
+        cursor: pointer;
+        user-select: none;
+      }
+      .beside .beside-check input { margin: 0; accent-color: var(--dsw-alias-state-business-primary); }
+      .beside .beside-tunnel-actions {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px 12px;
+        flex-wrap: wrap;
+      }
+      .beside .beside-btn-group {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .beside .beside-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 999px;
+        background: currentColor;
+        flex: none;
+      }
+
+      /* Segmented QR source switcher (Remote / Local Wi-Fi) */
+      .beside .beside-tabs {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        padding: 3px;
+        margin: 14px 18px 0;
+        align-self: flex-start;
+        border-radius: var(--dsw-radius-sm, 8px);
+        background: var(--dsw-alias-bg-module-platform, var(--dsw-alias-bg-layer-1));
+        border: 0.5px solid var(--dsw-alias-border-l2);
+      }
+      .beside .beside-tab {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        height: 24px;
+        padding: 0 10px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--dsw-alias-label-secondary);
+        font: inherit;
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: background var(--ds-transition-duration-fast, 0.1s) ease, color var(--ds-transition-duration-fast, 0.1s) ease;
+      }
+      .beside .beside-tab[aria-selected='true'] {
+        background: var(--dsw-alias-bg-base);
+        color: var(--dsw-alias-label-primary);
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+      }
+
+      /* Remote / custom address form */
+      .beside .beside-form {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 14px 16px 16px;
+      }
+      .beside .beside-field-label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12.5px;
+        font-weight: 500;
+        color: var(--dsw-alias-label-primary);
+      }
+      .beside .beside-input-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+      .beside .beside-input {
+        flex: 1;
+        min-width: 0;
+        height: 32px;
+        padding: 0 10px;
+        box-sizing: border-box;
+        border: 0.5px solid var(--dsw-alias-border-l3, var(--dsw-alias-border-l2));
+        border-radius: var(--dsw-radius-sm, 8px);
+        background: var(--dsw-alias-bg-base);
+        color: var(--dsw-alias-label-primary);
+        font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace);
+        font-size: 12.5px;
+        line-height: 20px;
+        outline: none;
+        transition: border-color var(--ds-transition-duration-fast, 0.1s) ease, box-shadow var(--ds-transition-duration-fast, 0.1s) ease;
+      }
+      .beside .beside-input::placeholder {
+        color: var(--dsw-alias-label-caption, var(--dsw-alias-label-tertiary));
+        opacity: 1;
+      }
+      .beside .beside-input:focus {
+        border-color: var(--dsw-alias-state-business-primary);
+        box-shadow: 0 0 0 2px color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, transparent);
+      }
+      @media (pointer: coarse) {
+        .beside .beside-input { font-size: 16px; height: 38px; }
+      }
+      .beside .beside-caution-body {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        min-width: 0;
+        flex: 1;
+      }
+      .beside .beside-caution-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .beside .beside-inline-code {
+        padding: 2px 7px;
+        border-radius: 5px;
+        background: color-mix(in srgb, var(--dsw-alias-bg-base) 75%, transparent);
+        border: 0.5px solid var(--dsw-alias-border-l2);
+        font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace);
+        font-size: 12px;
+        color: var(--dsw-alias-label-primary);
+        overflow-wrap: anywhere;
+      }
+      .beside .beside-disclosure {
+        border-top: 0.5px solid var(--dsw-alias-border-l2);
+      }
+      .beside .beside-disclosure summary {
+        list-style: none;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 11px 16px;
+        font-size: 12.5px;
+        font-weight: 500;
+        color: var(--dsw-alias-label-secondary);
+        cursor: pointer;
+        user-select: none;
+      }
+      .beside .beside-disclosure summary::-webkit-details-marker { display: none; }
+      @media (hover: hover) {
+        .beside .beside-disclosure summary:hover {
+          color: var(--dsw-alias-label-primary);
+          background: var(--dsw-alias-interactive-bg-hover);
+        }
+      }
+      .beside .beside-guide-list {
+        margin: 0;
+        padding: 0 16px 14px 32px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        font-size: 12px;
+        line-height: 18px;
+        color: var(--dsw-alias-label-secondary);
+      }
+
+      /* Official button system */
+      .beside .beside-control {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        box-sizing: border-box;
+        height: 30px;
+        padding: 0 11px;
+        border: 0.5px solid var(--dsw-alias-border-l3, var(--dsw-alias-border-l2));
+        border-radius: var(--dsw-radius-sm, 8px);
+        background: transparent;
+        color: var(--dsw-alias-label-primary);
+        font: inherit;
+        font-size: 12.5px;
+        font-weight: 500;
+        line-height: 18px;
+        white-space: nowrap;
+        text-decoration: none;
+        cursor: pointer;
+        transition: background var(--ds-transition-duration-fast, 0.1s) var(--ds-ease-in-out, ease),
+                    border-color var(--ds-transition-duration-fast, 0.1s) var(--ds-ease-in-out, ease);
+      }
+      @media (hover: hover) {
+        .beside .beside-control:not(:disabled):hover {
+          background: var(--dsw-alias-interactive-bg-hover);
+        }
+      }
+      .beside .beside-control:not(:disabled):active {
+        background: var(--dsw-alias-interactive-bg-active);
+      }
+      .beside .beside-control:focus-visible {
+        outline: 2px solid var(--dsw-alias-state-business-primary);
+        outline-offset: 2px;
+      }
+      .beside .beside-control:disabled { opacity: 0.5; cursor: default; }
+
+      .beside .beside-control-primary {
+        border-color: transparent;
+        background: var(--dsw-alias-button-primary-fill, var(--dsw-alias-label-primary));
+        color: var(--dsw-alias-label-primary-foreground, var(--dsw-alias-bg-base));
+      }
+      @media (hover: hover) {
+        .beside .beside-control-primary:not(:disabled):hover {
+          background: var(--dsw-alias-button-primary-hover, var(--dsw-alias-label-secondary));
+        }
+      }
+      .beside .beside-control-ghost {
+        border-color: transparent;
+        color: var(--dsw-alias-label-secondary);
+      }
+      @media (hover: hover) {
+        .beside .beside-control-ghost:not(:disabled):hover {
+          color: var(--dsw-alias-label-primary);
+          background: var(--dsw-alias-interactive-bg-hover);
+        }
+      }
+      .beside .beside-control-danger {
+        color: var(--dsw-alias-state-error-primary);
+        border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 28%, transparent);
+      }
+      @media (hover: hover) {
+        .beside .beside-control-danger:not(:disabled):hover {
+          background: var(--dsw-alias-interactive-bg-hover-danger);
+        }
+      }
+      .beside .beside-copy { min-width: 72px; }
+      .beside .beside-copy-wrap { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: none; }
+
+      /* Official caution callout (mirrors RemoteConnectionSection .caution) */
+      .beside .beside-caution {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        margin: 12px 16px 0;
+        padding: 10px 12px;
+        border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 40%, transparent);
+        border-radius: var(--dsw-radius-md, 12px);
+        background: var(--dsw-alias-state-warn-tertiary);
+        color: var(--dsw-alias-label-primary);
+        font-size: 12.5px;
+        line-height: 18px;
+      }
+      .beside .beside-caution-icon {
+        flex: none;
+        margin-top: 1px;
+        color: var(--dsw-alias-state-warn-primary);
+      }
+
+      /* Pairing code display (mirrors PairingRequests .code) */
+      .beside .beside-pairing-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px 16px;
+        padding: 14px 16px;
+        min-width: 0;
+      }
+      .beside .beside-pairing-row + .beside-pairing-row {
+        border-top: 0.5px solid var(--dsw-alias-border-l2);
+      }
+      .beside .beside-pairing-code {
+        display: inline-block;
+        font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace);
+        font-size: 17px;
+        font-weight: 600;
+        line-height: 24px;
+        letter-spacing: 2px;
+        font-variant-numeric: tabular-nums;
+        color: var(--dsw-alias-label-primary);
+      }
+      .beside .beside-waiting {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 14px 16px;
+        color: var(--dsw-alias-label-secondary);
+        font-size: 12.5px;
+      }
+      .beside .beside-pulse {
+        width: 7px;
+        height: 7px;
+        border-radius: 999px;
+        background: var(--dsw-alias-state-business-primary);
+        flex: none;
+        animation: beside-pulse 2s ease-in-out infinite;
+      }
+      @keyframes beside-pulse {
+        0%, 100% { opacity: 0.35; transform: scale(0.92); }
+        50% { opacity: 1; transform: scale(1.05); }
+      }
+
+      /* Numbered steps list */
+      .beside .beside-steps {
+        list-style: none;
+        padding: 14px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .beside .beside-step {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        font-size: 13px;
+        line-height: 20px;
+        color: var(--dsw-alias-label-primary);
+      }
+      .beside .beside-step-num {
+        display: inline-grid;
+        place-items: center;
+        flex: none;
+        width: 20px;
+        height: 20px;
+        margin-top: 1px;
+        border-radius: 999px;
+        background: var(--dsw-alias-bg-module-platform, var(--dsw-alias-bg-layer-1));
+        border: 0.5px solid var(--dsw-alias-border-l2);
+        color: var(--dsw-alias-label-secondary);
+        font-size: 11px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+      .beside .beside-footnotes {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        padding: 10px 16px 12px;
+        border-top: 0.5px solid var(--dsw-alias-border-l2);
+        background: color-mix(in srgb, var(--dsw-alias-bg-base) 45%, transparent);
+      }
+      .beside .beside-error { color: var(--dsw-alias-state-error-primary); font-size: 12.5px; line-height: 18px; }
+      .beside .beside-notice { padding: 10px 16px; border-top: 0.5px solid var(--dsw-alias-border-l2); }
+
+      @container (max-width: 520px) {
+        .beside .beside-hero { grid-template-columns: 1fr; justify-items: start; gap: 14px; }
+        .beside .beside-row { flex-wrap: wrap; }
+        .beside .beside-row-actions { margin-inline-start: 0; }
+        .beside .beside-pairing-row { flex-direction: column; align-items: stretch; }
+        .beside .beside-link-row { flex-direction: column; align-items: stretch; }
+        .beside .beside-input-row { flex-direction: column; align-items: stretch; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .beside .beside-pulse { animation: none; opacity: 0.85; }
+      }
+    `
+
+    function BesideIcon(props) {
+      const size = typeof props?.size === 'number' ? props.size : 16
+      return h('svg', { width: size, height: size, viewBox: '0 0 24 24', 'aria-hidden': true, fill: 'none', stroke: 'currentColor', strokeWidth: 1.75, strokeLinecap: 'round', strokeLinejoin: 'round' },
+        h('rect', { x: 2.75, y: 4.75, width: 11.5, height: 8.5, rx: 1.75 }),
+        h('path', { d: 'M6 17.25h5' }),
+        h('rect', { x: 15.75, y: 9.25, width: 5.5, height: 10, rx: 1.5 }),
+        h('path', { d: 'M18.5 16.5h.01' }))
+    }
+
+    function ChevronsIcon({ size = 12, className = '' }) {
+      return h('svg', { width: size, height: size, viewBox: '0 0 16 16', 'aria-hidden': true, className, fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' },
+        h('path', { d: 'M5.25 6.25 8 3.5l2.75 2.75' }),
+        h('path', { d: 'M5.25 9.75 8 12.5l2.75-2.75' }))
+    }
+
+    function RefreshIcon({ size = 13 }) {
+      return h('svg', { width: size, height: size, viewBox: '0 0 16 16', 'aria-hidden': true, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' },
+        h('path', { d: 'M13.25 8a5.25 5.25 0 1 1-1.3-3.45' }),
+        h('path', { d: 'M13.25 2.75v2.75H10.5' }))
+    }
+
+    function CopyIcon({ size = 13, copied = false }) {
+      if (copied) {
+        return h('svg', { width: size, height: size, viewBox: '0 0 16 16', 'aria-hidden': true, fill: 'none', stroke: 'currentColor', strokeWidth: 1.75, strokeLinecap: 'round', strokeLinejoin: 'round' },
+          h('path', { d: 'M3.25 8.5 6.5 11.75 12.75 4.75' }))
+      }
+      return h('svg', { width: size, height: size, viewBox: '0 0 16 16', 'aria-hidden': true, fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round' },
+        h('rect', { x: 5.5, y: 5.5, width: 7.5, height: 7.5, rx: 1.5 }),
+        h('path', { d: 'M3.5 10.5h-.25A1.25 1.25 0 0 1 2 9.25v-6A1.25 1.25 0 0 1 3.25 2h6A1.25 1.25 0 0 1 10.5 3.25v.25' }))
+    }
+
+    function CautionIcon({ size = 15, className = '' }) {
+      return h('svg', { width: size, height: size, viewBox: '0 0 16 16', 'aria-hidden': true, className, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round' },
+        h('path', { d: 'M7.14 2.86a1 1 0 0 1 1.72 0l5.02 8.64A1 1 0 0 1 13.02 13H2.98a1 1 0 0 1-.86-1.5z' }),
+        h('path', { d: 'M8 6.25v3' }),
+        h('path', { d: 'M8 11.25h.01' }))
+    }
+
+    function ControlButton({ children, className = '', variant = 'default', ...props }) {
+      const variantClass = variant === 'primary'
+        ? 'beside-control-primary'
+        : variant === 'ghost'
+          ? 'beside-control-ghost'
+          : variant === 'danger'
+            ? 'beside-control-danger'
+            : ''
+      return h('button', { type: 'button', className: `beside-control ${variantClass} ${className}`.trim(), ...props }, children)
+    }
+
+    function ServerSwitch({ t, inHeader = false }) {
+      const href = switcherHref()
+      const fullHost = globalThis.location?.host ?? ''
+      const shortName = displayServerName(globalThis.location)
+      const label = `${t('switchServers')} · ${fullHost}`
+      const targetTitle = `${t('switchServers')} (${shortName})`
+      const markReturn = () => {
+        try {
+          sessionStorage.removeItem('beside.switcher.home')
+          sessionStorage.setItem('beside.switcher.activePeer', activeProxyPeerId(globalThis.location) || '')
+          if (new URL(href).origin === globalThis.location?.origin) {
+            sessionStorage.setItem('beside.switcher.canBack', '1')
+          }
+        } catch { /* Ignore storage restrictions. */ }
+      }
+      if (inHeader) {
+        return h('a', {
+          href,
+          className: 'beside-header-switch',
+          'aria-label': label,
+          title: targetTitle,
+          referrerPolicy: 'no-referrer',
+          onClick: markReturn,
+        },
+        h('span', { className: 'beside-header-dot', 'aria-hidden': true }),
+        h('span', { className: 'beside-header-host', dir: 'ltr' }, shortName),
+        h(ChevronsIcon, { size: 12, className: 'beside-header-chevron' }))
+      }
+      return h('section', { className: 'beside-section' },
+        h('div', { className: 'beside-card' },
+          h('div', { className: 'beside-row' },
+            h('div', { className: 'beside-row-main' },
+              h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
+                h('h2', null, t('switchServers')),
+                h('span', { className: 'beside-badge', 'data-tone': 'ready', dir: 'ltr' },
+                  h('span', { className: 'beside-dot', 'aria-hidden': true }), shortName)),
+              h('p', { className: 'beside-muted' }, t('serverSwitchDesc'))),
+            h('div', { className: 'beside-row-actions' },
+              h('a', {
+                href,
+                className: 'beside-control beside-control-primary',
+                'aria-label': label,
+                referrerPolicy: 'no-referrer',
+                onClick: markReturn,
+              }, t('openServerList'))))))
+    }
+
+    function installMobileGestureGuard() {
+      if (typeof window === 'undefined' || !('ontouchstart' in window || (globalThis.navigator?.maxTouchPoints ?? 0) > 0)) {
+        return () => {}
+      }
+      const EDGE_PX = 24
+      const INTERACTIVE = 'a, button, input, textarea, select, label, summary, [role="button"], [contenteditable]'
+      let startX = 0
+      let startY = 0
+      let startTarget = null
+      let edgeTouch = false
+
+      const findScrollable = (node, axis) => {
+        let el = node instanceof Element ? node : node?.parentElement ?? null
+        while (el && el !== document.documentElement) {
+          const style = getComputedStyle(el)
+          if (axis === 'x') {
+            if (/(auto|scroll)/.test(style.overflowX) && el.scrollWidth > el.clientWidth + 1) return el
+          } else if (/(auto|scroll)/.test(style.overflowY) && el.scrollHeight > el.clientHeight + 1) {
+            return el
+          }
+          el = el.parentElement
+        }
+        return null
+      }
+
+      const onTouchStart = (event) => {
+        if (event.touches.length !== 1) { edgeTouch = false; return }
+        const touch = event.touches[0]
+        startX = touch.clientX
+        startY = touch.clientY
+        startTarget = event.target
+        edgeTouch = startX <= EDGE_PX || startX >= window.innerWidth - EDGE_PX
+        if (edgeTouch && !(startTarget instanceof Element && startTarget.closest(INTERACTIVE))) {
+          event.preventDefault()
+        }
+      }
+
+      const onTouchMove = (event) => {
+        if (event.touches.length !== 1) return
+        const touch = event.touches[0]
+        const dx = touch.clientX - startX
+        const dy = touch.clientY - startY
+        if (Math.abs(dx) > Math.abs(dy)) {
+          if (edgeTouch) { event.preventDefault(); return }
+          const sx = findScrollable(startTarget, 'x')
+          if (!sx || (dx > 0 && sx.scrollLeft <= 0) || (dx < 0 && sx.scrollLeft + sx.clientWidth >= sx.scrollWidth - 1)) {
+            event.preventDefault()
+          }
+          return
+        }
+        const sy = findScrollable(startTarget, 'y')
+        if (!sy) { event.preventDefault(); return }
+        if ((dy > 0 && sy.scrollTop <= 0) || (dy < 0 && sy.scrollTop + sy.clientHeight >= sy.scrollHeight - 1)) {
+          event.preventDefault()
+        }
+      }
+
+      const onTouchEnd = () => { edgeTouch = false; startTarget = null }
+
+      document.addEventListener('touchstart', onTouchStart, { passive: false })
+      document.addEventListener('touchmove', onTouchMove, { passive: false })
+      document.addEventListener('touchend', onTouchEnd, { passive: true })
+      document.addEventListener('touchcancel', onTouchEnd, { passive: true })
+      return () => {
+        document.removeEventListener('touchstart', onTouchStart)
+        document.removeEventListener('touchmove', onTouchMove)
+        document.removeEventListener('touchend', onTouchEnd)
+        document.removeEventListener('touchcancel', onTouchEnd)
+      }
+    }
+
+    function HeaderServerSwitch({ t }) {
+      const [target, setTarget] = React.useState(null)
+      React.useLayoutEffect(() => {
+        try { sessionStorage.removeItem('beside.switcher.home') } catch { /* Ignore storage restrictions. */ }
+        if (!document.querySelector('style[data-beside-header-style]')) {
+          const styleEl = document.createElement('style')
+          styleEl.setAttribute('data-beside-header-style', '')
+          styleEl.textContent = headerSwitchStyles
+          document.head.appendChild(styleEl)
+        }
+        const releaseGestures = installMobileGestureGuard()
+        const isStandalone = () => Boolean(
+          globalThis.window?.matchMedia?.('(display-mode: standalone)')?.matches ||
+          globalThis.navigator?.standalone,
+        )
+        let lastCheckinAt = 0
+        const sendCheckin = () => {
+          if (typeof globalThis.fetch !== 'function') return
+          const nowTs = Date.now()
+          if (nowTs - lastCheckinAt < 60_000) return
+          lastCheckinAt = nowTs
+          void globalThis.fetch(apiUrl('beside/device-checkin'), {
+            method: 'POST',
+            credentials: 'same-origin',
+            cache: 'no-store',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ standalone: isStandalone() }),
+          }).catch(() => {})
+        }
+        sendCheckin()
+        const onVisibility = () => {
+          if (document.visibilityState === 'visible') sendCheckin()
+        }
+        document.addEventListener?.('visibilitychange', onVisibility)
+        // The corner is a single DSH slot owned by the sidebar toggle. Share
+        // its flex row without replacing the toggle or its keyboard shortcut.
+        const locate = () => document.querySelector('[data-conversation-header-corner]') ??
+          document.querySelector('[data-conversation-header-leading]')?.nextElementSibling ?? null
+        let current = locate()
+        setTarget(current)
+        const observer = new MutationObserver(() => {
+          if (current?.isConnected && current.hasAttribute('data-conversation-header-corner')) return
+          const next = locate()
+          if (next !== current) { current = next; setTarget(next) }
+        })
+        observer.observe(document.body, { childList: true, subtree: true })
+        return () => {
+          document.removeEventListener?.('visibilitychange', onVisibility)
+          observer.disconnect()
+          releaseGestures()
+        }
+      }, [])
+      return target && createPortal(h(ServerSwitch, { t, inHeader: true }), target)
+    }
+
+    function apiUrl(relPath) {
+      return new URL(relPath, globalThis.document?.baseURI ?? globalThis.location?.href ?? 'http://127.0.0.1/').href
+    }
+
+    async function readState(signal) {
+      const response = await fetch(apiUrl('beside/state'), { credentials: 'same-origin', cache: 'no-store', signal })
+      if (!response.ok) throw new Error(`state request failed (${response.status})`)
+      return response.json()
+    }
+
+    async function writeCustomAddress(url) {
+      const response = await fetch(apiUrl('beside/custom-address'), {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+      })
+      let data = null
+      try { data = await response.json() } catch { /* Non-JSON error body */ }
+      if (!response.ok) {
+        const error = new Error(data?.error || `request failed (${response.status})`)
+        error.status = response.status
+        error.code = data?.error || null
+        throw error
+      }
+      return data
+    }
+
+    async function controlTunnel(payload) {
+      const response = await fetch(apiUrl('beside/tunnel'), {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      let data = null
+      try { data = await response.json() } catch { /* Non-JSON error body */ }
+      if (!response.ok) {
+        const error = new Error(data?.error || `request failed (${response.status})`)
+        error.status = response.status
+        error.code = data?.error || null
+        error.state = data?.state || null
+        throw error
+      }
+      return data
+    }
+
+    async function mutatePairedDevices(payload) {
+      const response = await fetch(apiUrl('beside/paired-devices'), {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      if (!response.ok) return null
+      const data = await response.json()
+      return Array.isArray(data?.devices) ? data.devices : null
+    }
+
+    function formatShortDate(ts) {
+      if (!Number.isSafeInteger(ts)) return ''
+      try {
+        const d = new Date(ts)
+        const pad = (n) => String(n).padStart(2, '0')
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+      } catch {
+        return ''
+      }
+    }
+
+    function formatRelativeTime(ts, t) {
+      if (!Number.isSafeInteger(ts)) return ''
+      const diff = Math.max(0, Date.now() - ts)
+      if (diff < 60_000) return t('pairedJustNow')
+      if (diff < 3_600_000) return t('pairedMinutesAgo').replace('{n}', String(Math.floor(diff / 60_000)))
+      if (diff < 86_400_000) return t('pairedHoursAgo').replace('{n}', String(Math.floor(diff / 3_600_000)))
+      return t('pairedDaysAgo').replace('{n}', String(Math.floor(diff / 86_400_000)))
+    }
+
+    function addressUrl(state, entry) {
+      const protocol = state?.protocol === 'https:' ? 'https:' : 'http:'
+      return `${protocol}//${entry.host}:${state.port}/beside`
+    }
+
+    function useCopyAction(text) {
+      const [copyState, setCopyState] = React.useState('idle')
+      const timer = React.useRef(null)
+      React.useEffect(() => () => { if (timer.current !== null) clearTimeout(timer.current) }, [])
+      const copy = React.useCallback(async () => {
+        if (copyState === 'copying') return
+        setCopyState('copying')
+        try {
+          if (!globalThis.navigator?.clipboard?.writeText) throw new Error('clipboard unavailable')
+          await globalThis.navigator.clipboard.writeText(text)
+          setCopyState('copied')
+        } catch {
+          setCopyState('failed')
+        }
+        if (timer.current !== null) clearTimeout(timer.current)
+        timer.current = setTimeout(() => { setCopyState('idle'); timer.current = null }, 1800)
+      }, [copyState, text])
+      return { copyState, copy }
+    }
+
+    function CopyButton({ value, t, variant = 'default' }) {
+      const { copyState, copy } = useCopyAction(value)
+      const label = copyState === 'copied' ? t('copied') : copyState === 'copying' ? t('copying') : t('copy')
+      return h('div', { className: 'beside-copy-wrap' },
+        h(ControlButton, {
+          variant,
+          className: 'beside-copy',
+          onClick: copy,
+          disabled: copyState === 'copying',
+          'aria-label': `${t('copy')} ${value}`,
+          title: `${t('copy')} ${value}`,
+        }, h(CopyIcon, { copied: copyState === 'copied' }), label),
+        copyState === 'failed' && h('p', { className: 'beside-error', role: 'alert' }, t('copyFailed')))
+    }
+
+    function AddressRow({ state, entry, t }) {
+      const url = addressUrl(state, entry)
+      return h('div', { className: 'beside-row' },
+        h('div', { className: 'beside-row-main' },
+          h('div', { className: 'beside-addr', dir: 'ltr' }, url),
+          h('p', { className: 'beside-caption' }, entry.stable ? t('addressStableHint') : entry.interface)),
+        h('div', { className: 'beside-row-actions' }, h(CopyButton, { value: url, t })))
+    }
+
+    function AddressGroup({ state, t }) {
+      const addresses = Array.isArray(state?.addresses) ? state.addresses : []
+      const pendingTrust = (Array.isArray(state?.pendingTrust) ? state.pendingTrust : [])
+        .filter((entry) => !/^198\.1[89]\./.test(String(entry?.host ?? '')))
+      const custom = state?.customAddress?.trusted ? state.customAddress : null
+      const primary = addresses[0] ?? null
+      const secondary = addresses.slice(1)
+      const hasReadyAddress = Boolean(primary || custom)
+      const [mode, setMode] = React.useState(custom ? 'remote' : 'lan')
+
+      React.useEffect(() => {
+        if (custom && !primary) setMode('remote')
+        else if (!custom) setMode('lan')
+      }, [Boolean(custom), Boolean(primary)])
+
+      const activeMode = custom && (mode === 'remote' || !primary) ? 'remote' : 'lan'
+
+      let mainCard
+      if (!primary && !custom) {
+        mainCard = h('div', { className: 'beside-card beside-card-pad' },
+          h('p', { className: 'beside-muted' }, t('noAddresses')))
+      } else {
+        const showTabs = Boolean(custom && primary)
+        const heroBody = activeMode === 'remote' && custom
+          ? h('div', { className: 'beside-hero' },
+            custom.joinCode && h('div', { className: 'beside-qr-frame' },
+              h('img', { src: custom.joinCode, alt: t('remoteQrTitle') })),
+            h('div', { className: 'beside-hero-body' },
+              h('div', { className: 'beside-hero-title' },
+                h('h2', null, t('remoteQrTitle')),
+                h('span', { className: 'beside-badge', 'data-tone': 'ready' }, t('remoteBadge'))),
+              h('p', { className: 'beside-muted' }, t('remoteQrHint')),
+              h('div', { className: 'beside-link-row' },
+                h('div', { className: 'beside-link-box' },
+                  h('span', { className: 'beside-addr', dir: 'ltr' }, custom.url)),
+                h(CopyButton, { value: custom.url, t }))))
+          : (() => {
+            const primaryUrl = addressUrl(state, primary)
+            return state?.joinCode
+              ? h('div', { className: 'beside-hero' },
+                h('div', { className: 'beside-qr-frame' },
+                  h('img', { src: state.joinCode, alt: t('qrTitle') })),
+                h('div', { className: 'beside-hero-body' },
+                  h('div', { className: 'beside-hero-title' },
+                    h('h2', null, t('qrTitle')),
+                    primary.stable && h('span', { className: 'beside-badge', 'data-tone': 'accent' }, t('addressStable'))),
+                  h('p', { className: 'beside-muted' }, t('qrHint')),
+                  h('div', { className: 'beside-link-row' },
+                    h('div', { className: 'beside-link-box' },
+                      h('span', { className: 'beside-addr', dir: 'ltr' }, primaryUrl)),
+                    h(CopyButton, { value: primaryUrl, t })),
+                  primary.stable && h('p', { className: 'beside-caption' }, t('addressStableHint'))))
+              : h(AddressRow, { state, entry: primary, t })
+          })()
+
+        mainCard = h('div', { className: 'beside-card' },
+          showTabs && h('div', { className: 'beside-tabs', role: 'tablist' },
+            h('button', {
+              type: 'button', role: 'tab', className: 'beside-tab',
+              'aria-selected': activeMode === 'remote',
+              onClick: () => setMode('remote'),
+            }, t('qrTabRemote')),
+            h('button', {
+              type: 'button', role: 'tab', className: 'beside-tab',
+              'aria-selected': activeMode === 'lan',
+              onClick: () => setMode('lan'),
+            }, t('qrTabLan'))),
+          heroBody,
+          activeMode === 'lan' && secondary.length > 0 && h('div', { className: 'beside-divider' },
+            h('div', { className: 'beside-subhead' }, t('otherAddresses')),
+            secondary.map((entry) => h(AddressRow, { key: `${entry.interface}:${entry.host}`, state, entry, t }))))
+      }
+
+      // Show awaiting-trustedHosts guidance only during initial setup when no working address is ready yet.
+      const primaryCandidate = pendingTrust[0] ? `${pendingTrust[0].host}:${state.port}` : null
+      const trustSnippet = primaryCandidate
+        ? `- id: connection\n  inject: [webStartup]\n  config:\n    trustedHosts: !!js (['${primaryCandidate}']).concat(ctx.webStartup.trustedHosts ?? [])`
+        : null
+      const trustBlock = hasReadyAddress || pendingTrust.length === 0 ? null : h('section', { className: 'beside-section' },
+        h('div', { className: 'beside-section-head' }, h('h2', null, t('pendingTrustTitle'))),
+        h('div', { className: 'beside-card' },
+          h('div', { className: 'beside-card-pad' },
+            h('p', { className: 'beside-muted' }, t('pendingTrustHint')),
+            state?.profilePatchPath && h('p', { className: 'beside-caption', style: { marginTop: '6px' } },
+              t('pendingTrustConfigLabel'), ': ', h('code', { dir: 'ltr' }, state.profilePatchPath))),
+          pendingTrust.map((entry) => {
+            const authority = `${entry.host}:${state.port}`
+            return h('div', { className: 'beside-row beside-divider', key: `${entry.interface}:${entry.host}` },
+              h('div', { className: 'beside-row-main' },
+                h('div', { className: 'beside-addr', dir: 'ltr' }, authority),
+                h('p', { className: 'beside-caption' }, entry.interface)),
+              h('div', { className: 'beside-row-actions' },
+                h(CopyButton, { value: authority, t })))
+          }),
+          trustSnippet && h('div', { className: 'beside-row beside-divider' },
+            h('div', { className: 'beside-row-main' },
+              h('p', { className: 'beside-caption' }, t('pendingTrustSnippetLabel'))),
+            h('div', { className: 'beside-row-actions' },
+              h(CopyButton, { value: trustSnippet, t })))))
+
+      return h(React.Fragment, null,
+        h('section', { className: 'beside-section' }, mainCard),
+        trustBlock)
+    }
+
+    function PairedDevicesSection({ devices, onDevicesChange, t }) {
+      const list = Array.isArray(devices) ? devices : []
+      const [editingId, setEditingId] = React.useState(null)
+      const [draft, setDraft] = React.useState('')
+      const [busyId, setBusyId] = React.useState(null)
+      const hasExpired = list.some(item => item.expired)
+
+      const formatDeviceTitle = (row) => {
+        if (row.customLabel) return row.customLabel
+        if (row.standalone && row.device && row.device !== 'Browser') {
+          return `${row.device} · ${t('pairedPwa')}`
+        }
+        return row.label || row.defaultLabel || 'Browser'
+      }
+
+      const saveRename = async (id) => {
+        setBusyId(id)
+        try {
+          const updated = await mutatePairedDevices({ action: 'rename', id, label: draft })
+          if (updated) onDevicesChange(updated)
+          setEditingId(null)
+        } finally {
+          setBusyId(null)
+        }
+      }
+
+      const removeRow = async (id) => {
+        setBusyId(id)
+        try {
+          const updated = await mutatePairedDevices({ action: 'remove', id })
+          if (updated) onDevicesChange(updated)
+        } finally {
+          setBusyId(null)
+        }
+      }
+
+      const clearExpired = async () => {
+        setBusyId('__clear__')
+        try {
+          const updated = await mutatePairedDevices({ action: 'clear-expired' })
+          if (updated) onDevicesChange(updated)
+        } finally {
+          setBusyId(null)
+        }
+      }
+
+      return h('section', { className: 'beside-section' },
+        h('div', { className: 'beside-section-head' },
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
+            h('h2', null, t('pairedTitle')),
+            list.length > 0 && h('span', { className: 'beside-badge', 'data-tone': 'accent' }, String(list.length))),
+          hasExpired && h(ControlButton, {
+            variant: 'ghost',
+            disabled: busyId !== null,
+            onClick: () => void clearExpired(),
+          }, t('pairedClearExpired'))),
+        h('div', { className: 'beside-card' },
+          list.length === 0
+            ? h('div', { className: 'beside-card-pad' },
+              h('p', { className: 'beside-muted' }, t('pairedEmpty')))
+            : list.map(row => {
+              const title = formatDeviceTitle(row)
+              const tone = row.expired ? 'error' : row.active ? 'ready' : undefined
+              const statusText = row.expired ? t('pairedExpired') : row.active ? t('pairedActive') : t('pairedIdle')
+              const metaParts = []
+              if (row.host) metaParts.push(row.host)
+              if (row.sourceIp) metaParts.push(row.sourceIp)
+              if (row.lastSeenAt && !row.expired) metaParts.push(t('pairedLastSeen').replace('{time}', formatRelativeTime(row.lastSeenAt, t)))
+              const dateParts = []
+              if (row.pairedAt) dateParts.push(t('pairedAt').replace('{time}', formatShortDate(row.pairedAt)))
+              if (row.expiresAt) dateParts.push(t('pairedExpires').replace('{time}', formatShortDate(row.expiresAt)))
+
+              if (editingId === row.id) {
+                return h('form', {
+                  key: row.id,
+                  className: 'beside-row',
+                  onSubmit: (event) => { event.preventDefault(); void saveRename(row.id) },
+                },
+                h('div', { className: 'beside-row-main' },
+                  h('input', {
+                    className: 'beside-input',
+                    type: 'text',
+                    maxLength: 80,
+                    value: draft,
+                    placeholder: t('pairedPlaceholder'),
+                    disabled: busyId === row.id,
+                    autoFocus: true,
+                    onChange: (event) => setDraft(event.target.value),
+                  })),
+                h('div', { className: 'beside-row-actions' },
+                  h(ControlButton, {
+                    type: 'submit',
+                    variant: 'primary',
+                    disabled: busyId === row.id,
+                  }, t('pairedSave')),
+                  h(ControlButton, {
+                    variant: 'ghost',
+                    disabled: busyId === row.id,
+                    onClick: () => setEditingId(null),
+                  }, t('pairedCancel'))))
+              }
+
+              return h('div', { key: row.id, className: 'beside-row' },
+                h('div', { className: 'beside-row-main' },
+                  h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
+                    h('strong', { style: { fontSize: '13.5px', fontWeight: 500 } }, title),
+                    h('span', { className: 'beside-badge', 'data-tone': tone },
+                      row.active && !row.expired && h('span', { className: 'beside-dot', 'aria-hidden': true }),
+                      statusText)),
+                  metaParts.length > 0 && h('p', { className: 'beside-caption', dir: 'ltr' }, metaParts.join(' · ')),
+                  dateParts.length > 0 && h('p', { className: 'beside-caption' }, dateParts.join(' · '))),
+                h('div', { className: 'beside-row-actions' },
+                  h(ControlButton, {
+                    variant: 'ghost',
+                    disabled: busyId === row.id,
+                    onClick: () => { setEditingId(row.id); setDraft(row.customLabel || '') },
+                  }, t('pairedRename')),
+                  h(ControlButton, {
+                    variant: 'danger',
+                    disabled: busyId === row.id,
+                    onClick: () => void removeRow(row.id),
+                  }, t('pairedRemove'))))
+            }),
+          h('div', { className: 'beside-card-pad beside-divider' },
+            h('p', { className: 'beside-caption' }, t('pairedNote')))))
+    }
+
+    function TunnelSubsection({ tunnel, onStateChange, t }) {
+      const [tokenDraft, setTokenDraft] = React.useState('')
+      const [autoStart, setAutoStart] = React.useState(Boolean(tunnel?.autoStart))
+      const [busy, setBusy] = React.useState(false)
+      const [notice, setNotice] = React.useState(null)
+
+      React.useEffect(() => {
+        setAutoStart(Boolean(tunnel?.autoStart))
+      }, [tunnel?.autoStart])
+
+      React.useEffect(() => {
+        if (tunnel?.status !== 'starting') return
+        const ac = new AbortController()
+        const timer = setInterval(async () => {
+          try {
+            const snap = await readState(ac.signal)
+            if (!ac.signal.aborted) onStateChange(snap)
+          } catch { /* Ignore transient poll errors. */ }
+        }, 1200)
+        return () => { ac.abort(); clearInterval(timer) }
+      }, [tunnel?.status, onStateChange])
+
+      const runAction = async (payload, okKey) => {
+        if (busy) return
+        setBusy(true)
+        setNotice(null)
+        try {
+          const snapshot = await controlTunnel(payload)
+          onStateChange(snapshot)
+          if (payload.action === 'save' || payload.action === 'clear') setTokenDraft('')
+          if (okKey) setNotice({ tone: 'ok', text: t(okKey) })
+        } catch (err) {
+          if (err?.state) onStateChange(err.state)
+          let text = t('tunnelFailed')
+          if (err?.code === 'invalid-token') text = t('tunnelInvalidToken')
+          else if (err?.code === 'missing-token') text = t('tunnelMissingToken')
+          else if (err?.code === 'cloudflared-not-found') text = t('tunnelNotInstalled')
+          else if (err?.status === 404 || err?.status === 405) text = t('remoteRestartNeeded')
+          setNotice({ tone: 'error', text })
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const status = tunnel?.status ?? 'stopped'
+      const isRunning = status === 'running' || status === 'starting'
+      const statusMeta = status === 'running'
+        ? { tone: 'ready', label: t('tunnelStatusRunning') }
+        : status === 'starting'
+          ? { tone: 'accent', label: t('tunnelStatusStarting') }
+          : status === 'error'
+            ? { tone: 'error', label: t('tunnelStatusError') }
+            : { tone: undefined, label: t('tunnelStatusStopped') }
+
+      const onSubmit = (event) => {
+        event.preventDefault()
+        const trimmed = tokenDraft.trim()
+        if (!trimmed && !tunnel?.hasToken) {
+          setNotice({ tone: 'error', text: t('tunnelMissingToken') })
+          return
+        }
+        const payload = { action: 'save', autoStart, start: !isRunning }
+        if (trimmed) payload.token = trimmed
+        void runAction(payload, isRunning ? 'tunnelSaved' : 'tunnelStarted')
+      }
+
+      return h('div', { className: 'beside-form beside-divider' },
+        h('div', { className: 'beside-section-head' },
+          h('span', { className: 'beside-field-label' }, t('tunnelTitle')),
+          h('span', { className: 'beside-badge', 'data-tone': statusMeta.tone },
+            h('span', { className: 'beside-dot', 'aria-hidden': true }), statusMeta.label)),
+        tunnel && !tunnel.available
+          ? h('p', { className: 'beside-caption' }, t('tunnelNotInstalled'))
+          : h('form', { style: { display: 'flex', flexDirection: 'column', gap: '10px' }, onSubmit },
+            h('div', { className: 'beside-input-row' },
+              h('input', {
+                className: 'beside-input',
+                type: 'password',
+                dir: 'ltr',
+                autoComplete: 'off',
+                autoCapitalize: 'none',
+                spellCheck: false,
+                'aria-label': t('tunnelTokenLabel'),
+                placeholder: tunnel?.hasToken ? t('tunnelTokenSavedPlaceholder') : t('tunnelTokenPlaceholder'),
+                value: tokenDraft,
+                disabled: busy,
+                onChange: (event) => setTokenDraft(event.target.value),
+              })),
+            h('div', { className: 'beside-tunnel-actions' },
+              h('label', { className: 'beside-check' },
+                h('input', {
+                  type: 'checkbox',
+                  checked: autoStart,
+                  disabled: busy,
+                  onChange: (event) => {
+                    const checked = event.target.checked
+                    setAutoStart(checked)
+                    if (tunnel?.hasToken) void runAction({ action: 'save', autoStart: checked }, 'tunnelSaved')
+                  },
+                }),
+                t('tunnelAutoStart')),
+              h('div', { className: 'beside-btn-group' },
+                isRunning
+                  ? h(ControlButton, {
+                    variant: 'danger',
+                    disabled: busy,
+                    onClick: () => void runAction({ action: 'stop' }, 'tunnelStopped'),
+                  }, t('tunnelStop'))
+                  : h(ControlButton, {
+                    type: 'submit',
+                    variant: 'primary',
+                    disabled: busy,
+                  }, tokenDraft.trim() ? t('tunnelSaveStart') : t('tunnelStart')),
+                tokenDraft.trim() && isRunning && h(ControlButton, {
+                  type: 'submit',
+                  disabled: busy,
+                }, t('tunnelSave')),
+                tunnel?.hasToken && h(ControlButton, {
+                  variant: 'ghost',
+                  disabled: busy,
+                  onClick: () => void runAction({ action: 'clear' }, 'tunnelCleared'),
+                }, t('tunnelClear')))),
+            tunnel?.lastError && h('p', { className: 'beside-error', role: 'alert' }, tunnel.lastError),
+            notice && h('p', {
+              className: notice.tone === 'error' ? 'beside-error' : 'beside-caption',
+              role: notice.tone === 'error' ? 'alert' : 'status',
+            }, notice.text)))
+    }
+
+    function CustomAddressSection({ state, onStateChange, t }) {
+      const custom = state?.customAddress ?? null
+      const localTarget = state?.localTarget ?? `http://127.0.0.1:${state?.port ?? 3080}`
+      const [draft, setDraft] = React.useState(custom?.root ? custom.root.replace(/\/$/, '') : '')
+      const [saving, setSaving] = React.useState(false)
+      const [feedback, setFeedback] = React.useState(null)
+
+      React.useEffect(() => {
+        setDraft(custom?.root ? custom.root.replace(/\/$/, '') : '')
+      }, [custom?.root])
+
+      const submit = async (nextUrl) => {
+        if (saving) return
+        setSaving(true)
+        setFeedback(null)
+        try {
+          const snapshot = await writeCustomAddress(nextUrl)
+          onStateChange(snapshot)
+          setFeedback({
+            tone: 'ok',
+            text: nextUrl ? t('remoteSaved') : t('remoteCleared'),
+          })
+        } catch (err) {
+          let text = t('remoteSaveFailed')
+          if (err?.code === 'invalid-address') text = t('remoteInvalid')
+          else if (err?.status === 404 || err?.status === 405) text = t('remoteRestartNeeded')
+          setFeedback({ tone: 'error', text })
+        } finally {
+          setSaving(false)
+        }
+      }
+
+      const onFormSubmit = (event) => {
+        event.preventDefault()
+        void submit(draft.trim())
+      }
+
+      const statusBadge = custom && h('span', {
+        className: 'beside-badge',
+        'data-tone': custom.trusted ? 'ready' : 'warn',
+      }, h('span', { className: 'beside-dot', 'aria-hidden': true }), custom.trusted ? t('remoteTrusted') : t('remoteUntrusted'))
+
+      return h('section', { className: 'beside-section' },
+        h('div', { className: 'beside-section-head' },
+          h('h2', null, t('remoteTitle')),
+          statusBadge),
+        h('div', { className: 'beside-card' },
+          h('div', { className: 'beside-card-pad', style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
+            h('p', { className: 'beside-muted' }, t('remoteSubtitle')),
+            h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px' } },
+              h('div', { className: 'beside-field-label' },
+                h('span', null, t('localTargetLabel')),
+                state?.localTargetFixed && h('span', { className: 'beside-badge', 'data-tone': 'accent' }, t('localTargetFixed'))),
+              h('div', { className: 'beside-link-row' },
+                h('div', { className: 'beside-link-box' },
+                  h('span', { className: 'beside-addr', dir: 'ltr' }, localTarget)),
+                h(CopyButton, { value: localTarget, t })),
+              h('p', { className: 'beside-caption' }, t('localTargetHint')))),
+          h('form', { className: 'beside-form beside-divider', onSubmit: onFormSubmit },
+            h('label', { className: 'beside-field-label', htmlFor: 'beside-remote-url' }, t('remoteInputLabel')),
+            h('div', { className: 'beside-input-row' },
+              h('input', {
+                id: 'beside-remote-url',
+                className: 'beside-input',
+                type: 'url',
+                dir: 'ltr',
+                inputMode: 'url',
+                autoComplete: 'off',
+                autoCapitalize: 'none',
+                spellCheck: false,
+                placeholder: t('remotePlaceholder'),
+                value: draft,
+                disabled: saving,
+                onChange: (event) => setDraft(event.target.value),
+              }),
+              h(ControlButton, { type: 'submit', variant: 'primary', disabled: saving },
+                saving ? t('remoteSaving') : t('remoteSave')),
+              custom && h(ControlButton, {
+                variant: 'ghost',
+                disabled: saving,
+                onClick: () => void submit(''),
+              }, t('remoteClear'))),
+            custom?.source === 'config' && h('p', { className: 'beside-caption' }, t('remoteFromConfig')),
+            feedback && h('p', {
+              className: feedback.tone === 'error' ? 'beside-error' : 'beside-caption',
+              role: feedback.tone === 'error' ? 'alert' : 'status',
+            }, feedback.text)),
+          custom && !custom.trusted && h('div', { className: 'beside-caution', style: { marginBottom: '14px' }, role: 'note' },
+            h(CautionIcon, { className: 'beside-caution-icon' }),
+            h('div', { className: 'beside-caution-body' },
+              h('span', null, t('remoteUntrustedHint').replace('{authority}', custom.authority)),
+              h('div', { className: 'beside-caution-row' },
+                h('code', { className: 'beside-inline-code', dir: 'ltr' }, custom.authority),
+                h(CopyButton, { value: custom.authority, t })))),
+          DESKTOP && h(TunnelSubsection, { tunnel: state?.tunnel, onStateChange, t }),
+          h('details', { className: 'beside-disclosure' },
+            h('summary', null, t('remoteGuideToggle'), h(ChevronsIcon, { size: 12 })),
+            h('ol', { className: 'beside-guide-list' },
+              h('li', null, t('remoteGuideCf').replace('{target}', localTarget)),
+              h('li', null, t('remoteGuideTailscale').replace('{target}', localTarget))))))
+    }
+
+    function StepsGroup({ t, canReview }) {
+      const items = [
+        t('pairingPhone'),
+        t(canReview ? 'pairingDesktop' : 'pairingBrowser'),
+        t('pairingHome'),
+      ]
+      return h('section', { className: 'beside-section' },
+        h('div', { className: 'beside-section-head' }, h('h2', null, t('pairingTitle'))),
+        h('div', { className: 'beside-card' },
+          h('ol', { className: 'beside-steps' },
+            items.map((text, index) => h('li', { key: index, className: 'beside-step' },
+              h('span', { className: 'beside-step-num', 'aria-hidden': true }, String(index + 1)),
+              h('span', null, text)))),
+          h('div', { className: 'beside-footnotes' },
+            h('p', { className: 'beside-caption' }, t('stableNote')),
+            h('p', { className: 'beside-caption' }, t('securityNote')))))
+    }
+
+    function BesidePanel(props) {
+      const t = props.t ?? fallbackTranslate
+      const embedded = Boolean(props.embedded)
+      const [state, setState] = React.useState(null)
+      const [error, setError] = React.useState(null)
+      const [busy, setBusy] = React.useState(true)
+      const [remoteConnection, setRemoteConnection] = React.useState(props.remoteConnection ?? null)
+      React.useEffect(() => props.subscribeRemote ? props.subscribeRemote(setRemoteConnection) : undefined, [props.subscribeRemote])
+      const activeRead = React.useRef(null)
+      const load = React.useCallback(async () => {
+        activeRead.current?.abort()
+        const request = new AbortController()
+        activeRead.current = request
+        setBusy(true)
+        setState(null)
+        setError(null)
+        try {
+          const snapshot = await readState(request.signal)
+          if (!request.signal.aborted) setState(snapshot)
+        } catch (failure) {
+          if (!request.signal.aborted) setError(failure)
+        } finally {
+          if (!request.signal.aborted) setBusy(false)
+        }
+      }, [])
+      React.useEffect(() => {
+        void load()
+        return () => activeRead.current?.abort()
+      }, [load])
+
+      const published = (Array.isArray(state?.addresses) && state.addresses.length > 0) || Boolean(state?.customAddress?.trusted)
+      const statusPill = state !== null && h('span', {
+        className: 'beside-badge',
+        'data-tone': published ? 'ready' : undefined,
+      }, h('span', { className: 'beside-dot', 'aria-hidden': true }), published ? t('published') : t('notPublished'))
+
+      const refreshAction = h(ControlButton, {
+        variant: 'ghost',
+        onClick: load,
+        disabled: busy,
+        'aria-label': t('refresh'),
+        title: t('refresh'),
+      }, h(RefreshIcon), t('refresh'))
+
+      let addressContent
+      if (busy) {
+        addressContent = h('div', { className: 'beside-card beside-card-pad' },
+          h('p', { className: 'beside-muted', role: 'status' }, t('loading')))
+      } else if (error) {
+        addressContent = h('div', { className: 'beside-card beside-row' },
+          h('p', { className: 'beside-error', role: 'alert' }, t('readFailed')),
+          h('div', { className: 'beside-row-actions' }, h(ControlButton, { onClick: load }, t('retry'))))
+      } else {
+        addressContent = h(AddressGroup, { state, t })
+      }
+
+      const handleApproved = React.useCallback((info) => {
+        void mutatePairedDevices({ action: 'record-approval', code: info?.code, sourceIp: info?.sourceIp })
+          .then((devices) => {
+            if (devices) setState((prev) => prev ? { ...prev, pairedDevices: devices } : prev)
+          })
+          .catch(() => {})
+      }, [])
+
+      const handlePairedChange = React.useCallback((devices) => {
+        setState((prev) => prev ? { ...prev, pairedDevices: devices } : prev)
+      }, [])
+
+      const body = h('div', { className: 'beside-stack' },
+        embedded && h('div', { className: 'beside-section-head' },
+          h('h2', null, t('addressesTitle')),
+          h('div', { className: 'beside-head-actions' }, statusPill, refreshAction)),
+        !DESKTOP && h(ServerSwitch, { t }),
+        addressContent,
+        DESKTOP && props.approval ? h(props.approval, { remoteConnection, t, onApproved: handleApproved }) : null,
+        DESKTOP && !busy && !error && state && h(PairedDevicesSection, { devices: state.pairedDevices, onDevicesChange: handlePairedChange, t }),
+        !busy && !error && state && h(CustomAddressSection, { state, onStateChange: setState, t }),
+        h(StepsGroup, { t, canReview: DESKTOP && Boolean(remoteConnection) }))
+
+      if (embedded) {
+        return h('div', { className: 'beside beside-embedded' }, h('style', null, styles), body)
+      }
+      return h('div', { className: 'beside beside-page' }, h('style', null, styles),
+        h('div', { className: 'beside-page-inner' },
+          h('header', { className: 'beside-page-head' },
+            h('div', { className: 'beside-page-title' },
+              h('div', { className: 'beside-logo' }, h(BesideIcon, { size: 19 })),
+              h('div', null,
+                h('h1', null, t('phoneAccess')),
+                h('p', { className: 'beside-muted beside-page-sub' }, t('subtitle')))),
+            h('div', { className: 'beside-head-actions' }, statusPill, refreshAction)),
+          body))
+    }
+
+    return {
+      inject: ['slots', 'locale'],
+      apply(ctx) {
+        const pairingFactory = createPairingApproval(React, { CautionIcon })
+        ctx.effect(() => ctx.locale.register('dsh-beside', {
+          en: { ...EN, ...pairingFactory.messages.en },
+          zh: { ...ZH, ...pairingFactory.messages.zh },
+        }), 'beside: locale')
+        const t = ctx.locale.bind('dsh-beside')
+        const remoteSubscribers = new Set()
+        let remoteConnection = null
+        const setRemote = (value) => { remoteConnection = value; for (const listener of remoteSubscribers) listener(value) }
+        if (DESKTOP) {
+          ctx.inject(['remote', 'remote.remoteConnection', 'remoteAccess'], (scope) => {
+            scope.remoteAccess.whenAccess('remoteConnection/pairingRequests', function* () {
+              setRemote(scope.remote.remoteConnection)
+              yield () => setRemote(null)
+            })
+          })
+        }
+        const panelProps = (embedded = false) => () => ({
+          t,
+          embedded,
+          approval: pairingFactory.Component,
+          remoteConnection,
+          subscribeRemote: (listener) => {
+            remoteSubscribers.add(listener)
+            listener(remoteConnection)
+            return () => remoteSubscribers.delete(listener)
+          },
+        })
+        ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_ID, locale: 'dsh-beside', inject: panelProps(false) }, BesidePanel))
+        if (!DESKTOP) {
+          ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+            name: 'shell.overlay', id: 'beside-servers', locale: 'dsh-beside',
+          }, HeaderServerSwitch))
+        }
+        ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 30, label: () => t('phoneAccess') }, BesideIcon))
+        ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({ name: 'plugins.bundle.config', key: '@local/dsh-beside', locale: 'dsh-beside', inject: panelProps(true) }, BesidePanel))
+      },
+    }
+  },
+})
+
+/** Own one mounted review, including its polling timer and owner-initiated operation. */
+function watchBesidePairing(remoteConnection, publish, onApproved) {
+  const lifetime = new AbortController()
+  let readCall
+  let timer
+  let state = { phase: 'loading', rows: [], busy: false, notice: null }
+
+  function update(changes) {
+    state = { ...state, ...changes }
+    publish(state)
+  }
+
+  async function refresh() {
+    if (lifetime.signal.aborted) return
+    clearTimeout(timer)
+    readCall?.abort()
+    const call = new AbortController()
+    readCall = call
+    if (state.phase === 'failed') update({ phase: 'loading' })
+    try {
+      const result = await remoteConnection.pairingRequests(call.signal)
+      if (call.signal.aborted) return
+      if (!result.ok) throw result.error
+      const receivedAt = performance.now()
+      const rows = result.value.requests.map(({ id, code, sourceIp, expiresInMs }) => ({
+        id, code, sourceIp, expiresAt: receivedAt + expiresInMs,
+      })).filter(row => row.expiresAt > performance.now())
+      update({ phase: 'live', rows })
+      timer = setTimeout(refresh, result.value.pollIntervalMs)
+    } catch {
+      if (!call.signal.aborted) update({ phase: 'failed', rows: [] })
+    }
+  }
+
+  async function decide(row, decision) {
+    if (lifetime.signal.aborted || state.busy || state.phase !== 'live') return
+    const current = state.rows.find(item => item.id === row.id && item.code === row.code)
+    if (!current || (decision !== 'allow' && decision !== 'deny')) return
+    let outcome = 'unavailable'
+    if (current.expiresAt > performance.now()) {
+      update({ busy: true, notice: null })
+      try {
+        const result = await remoteConnection.decidePairing(current.id, decision, lifetime.signal)
+        outcome = result.ok && ['approved', 'denied', 'unavailable'].includes(result.value) ? result.value : 'failed'
+      } catch {
+        outcome = 'failed'
+      }
+    }
+    if (lifetime.signal.aborted) return
+    // A fresh read reconciles unknown outcomes. An older in-flight read cannot restore a decided row.
+    update({
+      busy: false, notice: { outcome, code: current.code },
+      phase: outcome === 'failed' ? 'loading' : state.phase,
+      rows: outcome === 'failed' ? [] : state.rows.filter(item => item.id !== current.id),
+    })
+    if (outcome === 'approved') {
+      try { onApproved?.({ id: current.id, code: current.code, sourceIp: current.sourceIp }) } catch { /* Ignore observer errors. */ }
+    }
+    void refresh()
+  }
+
+  void refresh()
+  return {
+    refresh, decide,
+    dispose() {
+      lifetime.abort()
+      readCall?.abort()
+      clearTimeout(timer)
+    },
+  }
+}
+
+/** Build the desktop review with the shell's React and locale service. */
+function createPairingApproval(React, icons = {}) {
+  const h = React.createElement
+  const CautionIcon = icons.CautionIcon
+  const messages = {
+    en: {
+      approvalTitle: 'Pairing requests', approvalLoading: 'Checking for requests…',
+      approvalEmpty: 'Waiting for a phone to request pairing.',
+      approvalMissing: 'Pairing approval is unavailable in this window.',
+      approvalReadFailed: 'Could not read pairing requests.', approvalRetry: 'Retry',
+      approvalWarning: 'Approval grants full owner access to this DSH instance. Verify the entire code matches your phone before approving.',
+      approvalCode: 'Pairing code', approvalSource: 'Source IP', approvalUnknown: 'Unknown',
+      approvalAllow: 'Approve', approvalDeny: 'Deny', approvalSaving: 'Submitting decision…',
+      approvalApproved: 'Approved', approvalDenied: 'Denied', approvalUnavailable: 'Request no longer pending',
+      approvalFailed: 'Could not confirm the decision. Check the refreshed list before trying again.',
+    },
+    zh: {
+      approvalTitle: '配对请求', approvalLoading: '正在检查配对请求…',
+      approvalEmpty: '正在等待手机发起配对。', approvalMissing: '此窗口暂时无法审批配对。',
+      approvalReadFailed: '读取配对请求失败。', approvalRetry: '重试',
+      approvalWarning: '批准后，该浏览器将获得本台 DSH 的完整所有者权限。请逐位核对手机上的配对码，拒绝任何不认识的请求。',
+      approvalCode: '配对码', approvalSource: '来源 IP', approvalUnknown: '未知',
+      approvalAllow: '核对一致，批准', approvalDeny: '拒绝', approvalSaving: '正在提交决定…',
+      approvalApproved: '已批准', approvalDenied: '已拒绝', approvalUnavailable: '此请求已不在等待审批',
+      approvalFailed: '未能确认审批结果。请查看刷新后的请求列表，再决定是否重试。',
+    },
+  }
+  const noticeKeys = {
+    approved: 'approvalApproved', denied: 'approvalDenied', unavailable: 'approvalUnavailable', failed: 'approvalFailed',
+  }
+  const formatCode = code => `${code.slice(0, 4)} ${code.slice(4)}`
+
+  function Component({ remoteConnection, t, onApproved }) {
+    const [snapshot, setSnapshot] = React.useState(null)
+    const review = React.useRef(null)
+    const onApprovedRef = React.useRef(onApproved)
+    onApprovedRef.current = onApproved
+    React.useEffect(() => {
+      setSnapshot(null)
+      if (!remoteConnection) return
+      const active = watchBesidePairing(
+        remoteConnection,
+        value => setSnapshot({ remoteConnection, value }),
+        info => onApprovedRef.current?.(info),
+      )
+      review.current = active
+      return () => { active.dispose(); review.current = null }
+    }, [remoteConnection])
+    const state = snapshot?.remoteConnection === remoteConnection ? snapshot?.value : null
+    const rows = state?.rows ?? []
+    let message
+    if (!remoteConnection) message = 'approvalMissing'
+    else if (!state || state.phase === 'loading') message = 'approvalLoading'
+    else if (state.phase === 'failed') message = 'approvalReadFailed'
+    else if (!rows.length) message = 'approvalEmpty'
+
+    return h('section', { className: 'beside-section' },
+      h('div', { className: 'beside-section-head' },
+        h('h2', null, t('approvalTitle')),
+        rows.length > 0 && h('span', { className: 'beside-badge', 'data-tone': 'accent' }, String(rows.length))),
+      h('div', { className: 'beside-card' },
+        message && (message === 'approvalEmpty'
+          ? h('div', { className: 'beside-waiting', role: 'status' },
+            h('span', { className: 'beside-pulse', 'aria-hidden': true }),
+            h('span', null, t(message)))
+          : h('div', { className: 'beside-row' },
+            h('p', { className: state?.phase === 'failed' ? 'beside-error' : 'beside-muted', role: state?.phase === 'failed' ? 'alert' : 'status' }, t(message)),
+            state?.phase === 'failed' && h('div', { className: 'beside-row-actions' },
+              h('button', { type: 'button', className: 'beside-control', onClick: () => void review.current?.refresh() }, t('approvalRetry'))))),
+        rows.length > 0 && h('div', { className: 'beside-caution', role: 'note' },
+          CautionIcon && h(CautionIcon, { className: 'beside-caution-icon' }),
+          h('span', null, t('approvalWarning'))),
+        ...rows.map(row => h('div', { key: row.id, className: 'beside-pairing-row' },
+          h('div', { className: 'beside-row-main' },
+            h('span', { className: 'beside-caption' }, t('approvalCode')),
+            h('code', { className: 'beside-pairing-code', dir: 'ltr' }, formatCode(row.code)),
+            h('p', { className: 'beside-caption' }, t('approvalSource'), ' · ', h('bdi', null, row.sourceIp ?? t('approvalUnknown')))),
+          h('div', { className: 'beside-row-actions' },
+            h('button', {
+              type: 'button', className: 'beside-control beside-control-danger', disabled: state.busy,
+              'aria-label': `${t('approvalDeny')} ${formatCode(row.code)}`,
+              onClick: () => void review.current?.decide(row, 'deny'),
+            }, t('approvalDeny')),
+            h('button', {
+              type: 'button', className: 'beside-control beside-control-primary', disabled: state.busy,
+              'aria-label': `${t('approvalAllow')} ${formatCode(row.code)}`,
+              onClick: () => void review.current?.decide(row, 'allow'),
+            }, t('approvalAllow'))))),
+        state?.busy && h('p', { className: 'beside-notice beside-muted', role: 'status' }, t('approvalSaving')),
+        state?.notice && h('p', {
+          className: `beside-notice ${state.notice.outcome === 'failed' ? 'beside-error' : 'beside-muted'}`,
+          role: state.notice.outcome === 'failed' ? 'alert' : 'status',
+        }, h('code', { dir: 'ltr' }, formatCode(state.notice.code)), ' · ', t(noticeKeys[state.notice.outcome]))))
+  }
+  return { Component, messages }
+}

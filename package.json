@@ -1,0 +1,62 @@
+{
+  "name": "@local/dsh-beside",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Use this DSH instance from your phone: one stable address, device pairing, and the same live sessions as the desktop.",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "mobile",
+    "phone",
+    "pairing"
+  ],
+  "engines": {
+    "dsh": ">=0.2.3-alpha.2 <0.3.0-0"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./icon-monochrome": "./icon-monochrome.svg"
+  },
+  "files": [
+    "index.js",
+    "trust.js",
+    "custom-address.js",
+    "cloudflared.js",
+    "proxy.js",
+    "paired-devices.js",
+    "join-code.js",
+    "client.js",
+    "switcher.html",
+    "switcher.js",
+    "vendor",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "icon-monochrome.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-remote-connection"
+      ]
+    }
+  }
+}

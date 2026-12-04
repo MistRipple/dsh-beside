@@ -1,0 +1,13 @@
+# Publishes this instance to the local network on one stable address and
+# serves the page a phone pairs from. The shipped webserver keeps its
+# loopback bind, so the Desktop window is unaffected.
+- insert:
+    - id: beside
+      name: '@local/dsh-beside'
+      config:
+        port: 3080
+        allInterfaces: true
+        publishMdns: true
+
+# The profile owns connection.trustedHosts. The panel lists local candidates
+# that still need an explicit trust entry. See the setup example in the README.

@@ -1,0 +1,73 @@
+# dsh-beside
+
+Open the DSH sessions on your computer from a phone on the same network. **Phone access / 手机访问** in the desktop sidebar shows a QR code and the local addresses that the Host has successfully published. A fixed port and a trusted `.local` name let you keep the same bookmark across DSH restarts and IP changes.
+
+## Install and trust an address
+
+1. No `npm install` is required (all QR dependencies are bundled under `vendor/`). In DSH, open **Plugins → Add plugin** and select this directory for the profile you want to reach. If **Mobile / 移动端** is already installed, open its plugin card and check that it is enabled in that profile.
+2. Open **Phone access** in the sidebar. Choose one of the hostnames or IP addresses shown as awaiting trust. A `.local` name works across DHCP changes when Bonjour or mDNS is available on the network.
+3. Add the chosen authority to the profile's Connection `trustedHosts` and restart the instance. Use the complete value shown in the panel, including the port, for example `studio.local:3080`. When launching a Web profile, you can supply the same value with `dsh --profile web --trusted-host studio.local:3080`.
+
+For a Desktop profile, this example goes in the profile's `cordis.patch.yml`. Replace the example authority with the value from your panel. If the profile already overrides the `connection` row, add the authority to its existing list and preserve the rest of that row. Cordis replaces a row's entire `config` when applying a patch. The example includes the shipped recovery and body-size settings for DSH 0.2.3-alpha.2 and preserves startup-supplied trusted hosts.
+
+```yaml
+- id: connection
+  inject: [webStartup]
+  config:
+    trustedHosts: !!js (['studio.local:3080']).concat(ctx.webStartup.trustedHosts ?? [])
+    recovery:
+      backoffBaseMs: 500
+      backoffFactor: 2
+      backoffMaxMs: 10000
+      generationReadyWarnMs: 3000
+      generationReadyTimeoutMs: 15000
+    maxRequestBodyBytes: 314572800
+```
+
+## Pair a phone
+
+1. Connect the phone to the same Wi-Fi. Scan the QR code in **Phone access** with the phone's camera, or open a published URL. The QR code is generated on the computer and contains the displayed `/beside` address.
+2. On the DSH sign-in page, choose **Request to pair**. Compare the code on the phone with the request in **Phone access** on the computer. Approve the matching request to grant the phone full owner access. An authenticated Web browser can also approve it in **Settings → Remote connection**.
+3. Once your sessions open, bookmark the address or use **Share → Add to Home Screen**. A returning phone with a valid DSH cookie opens the app directly. If its cookie expires or is cleared, request pairing again.
+
+## Switch between servers on a phone
+
+Enable this version of Beside on each DSH you want to use. On the phone, tap **Switch server / 切换服务器** in the top-right conversation header, just left of the right sidebar toggle, or open `/beside/servers` on the instance you want to keep as your server list. Bookmark that page. It always includes its own server.
+
+Under **Add a server**, paste another instance’s clean HTTP(S) address (its application root or its `/beside` link) and optionally name it. Select a row to open that instance’s native conversations in the same tab. Pair with that server on first use. From a conversation, **Switch server** returns to the original list. If your browser suppresses the referring origin, use the bookmark to return. Use a distinct hostname for each instance so their browser cookies stay separate.
+
+The list is stored in this browser on the bookmarked origin. The list host must be reachable to open the picker. Each server handles its own login, conversation history, and message delivery. Removing a row only removes its local shortcut.
+
+## Remote access (bring your own network address)
+
+Outside your local Wi-Fi, you can connect through your own tunnel or reverse proxy (such as **Tailscale Serve**, **Cloudflare Tunnel**, **FRP**, or Nginx/Caddy) without relying on any third-party relay built into Beside:
+
+1. Point your tunnel or proxy to Beside’s fixed loopback forwarding target (`http://127.0.0.1:3080` by default). Because Beside binds `127.0.0.1:<port>` in addition to LAN interfaces, your tunnel configuration stays valid across DSH Desktop restarts and Wi-Fi changes.
+2. Add your external domain (bare authority without scheme, e.g. `mac2.example.com`) to `connection.trustedHosts` in this profile and restart DSH.
+3. Open **Mobile / 移动端** in DSH and enter your URL (e.g. `https://mac2.example.com`) under **Remote access (custom address)**. Once trusted, Beside generates a QR code for it and admits it for cross-server switching via `/beside/servers`. You can also set `publicUrl` in `cordis.patch.yml`.
+
+## Listener configuration
+
+The bundle's `beside` row accepts the following settings.
+
+| Setting | Default | Behavior |
+| --- | --- | --- |
+| `port` | `3080` | Fixed TCP port on the selected interface addresses, from 1 to 65535. Each instance on the same interface needs its own port. |
+| `publishMdns` | `true` | Offer the machine's `.local` name when it resolves to local IPv4 interfaces. On macOS discovery uses the Bonjour LocalHostName. |
+| `allInterfaces` | `true` | Offer individual routable local IPv4 addresses in addition to the optional name. Setting this to `false` allows name-only publication. |
+| `bindLoopback` | `true` | Also bind `127.0.0.1:<port>` as a fixed local forwarding target for user-managed tunnels or reverse proxies. |
+| `publicUrl` | Unset | Optional default remote HTTP(S) URL (can also be configured directly in the **Mobile / 移动端** panel). |
+
+DSH must have a loopback HTTP or HTTPS listener and its device-pairing component enabled. The bridge checks each external authority against DSH's source policy before opening a listener. Names and literals resolving to the same interface share one listener. Interface changes are checked every 15 seconds. If the list is empty after configuring trust, check the selected interface and whether the configured port is already in use. If a published URL works on the computer only, check the Wi-Fi's client isolation and the computer's firewall.
+
+HTTP transmits the owner cookie in cleartext. Use a trusted network. When the DSH listener uses HTTPS, the phone must trust a certificate covering the selected address. The bridge forwards the original bytes, so DSH sees the phone's Host header and a loopback source IP. Use the displayed pairing code to identify the request.
+
+## Development
+
+```sh
+npm test
+```
+
+## License
+
+MIT

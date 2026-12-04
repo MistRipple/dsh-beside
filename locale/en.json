@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Phone access",
+    "description": "Access this DSH instance from your phone on one stable local address, pair natively, and switch across multiple DSH servers in one tab.",
+    "detail": "docs/DETAIL.md"
+  }
+}
