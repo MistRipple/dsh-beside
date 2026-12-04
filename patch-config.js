@@ -1,11 +1,15 @@
 /**
  * Safe, reversible `connection.trustedHosts` editor for a DSH profile's `cordis.patch.yml`.
  *
- * Security & safety invariants:
+ * Security & non-destructive invariants:
  * - Never runs automatically; only invoked on explicit local Desktop owner actions.
  * - Strictly validates every host authority (`host` or `host:port`) to prevent YAML/JS injection.
- * - Preserves all unrelated rows and `connection` fields byte-for-byte; refuses to modify
- *   unrecognized custom JS expressions instead of corrupting the file.
+ * - Tracks exact hosts added by `dsh-beside`: cleanup ONLY removes hosts managed by this plugin
+ *   and never deletes pre-existing user or DSH `trustedHosts` entries.
+ * - Never hardcodes DSH internal defaults (`recovery`, `maxRequestBodyBytes`, etc.) when creating
+ *   a managed block; lets DSH's own `dsh-client-connection` schema supply version-matched defaults.
+ * - Preserves all unrelated rows, comments, and `connection` fields byte-for-byte; refuses to
+ *   modify non-sequence YAML files or unrecognized custom JS expressions instead of risking corruption.
  * - Saves a one-time backup under `plugin-data/dsh-beside/` before first modification and
  *   writes atomically via temp file + rename.
  */
@@ -35,7 +39,6 @@ export function normalizeAuthority(input) {
   if (parsed.hostname === '0.0.0.0' || parsed.hostname === '[::]') {
     throw new Error('beside: invalid authority')
   }
-  // Preserve explicit `:80` only if user passed non-default port; URL normalizes `:80` away on http.
   const canonical = parsed.host.toLowerCase()
   if (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*|\[[0-9a-f:]+\])(?::\d{1,5})?$/.test(canonical)) {
     throw new Error('beside: invalid authority')
@@ -63,20 +66,54 @@ export function isLocalDesktopRequest(req) {
   return hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '[::1]' || (isIP(hostname) === 4 && hostname.startsWith('127.'))
 }
 
-/** Find the line range `[start, end)` of the top-level `- id: connection` YAML item, if present. */
+/** Confirm the file is empty/comments-only or a standard top-level YAML sequence (`- ...`). */
+function isSupportedPatchRoot(lines) {
+  for (const line of lines) {
+    const trimmed = line.trim()
+    if (!trimmed || trimmed.startsWith('#')) continue
+    return /^- /.test(line)
+  }
+  return true
+}
+
+/**
+ * Find the line range `[start, end)` of the LAST top-level `- id: connection` YAML item
+ * (Cordis applies patch entries in order, with the last write winning per row id).
+ */
 function findConnectionBlock(lines) {
   const topStarts = []
   for (let i = 0; i < lines.length; i++) {
     if (/^- /.test(lines[i])) topStarts.push(i)
   }
+  let match = null
   for (let idx = 0; idx < topStarts.length; idx++) {
     const start = topStarts[idx]
     const end = idx + 1 < topStarts.length ? topStarts[idx + 1] : lines.length
     if (/^-\s+id:\s*['"]?connection['"]?\s*(?:#.*)?$/.test(lines[start])) {
-      return { start, end }
+      match = { start, end }
     }
   }
-  return null
+  return match
+}
+
+/** Check whether the `- id: connection` block injects `webStartup`. */
+function blockInjectsWebStartup(lines, block) {
+  const slice = lines.slice(block.start + 1, block.end)
+  for (let i = 0; i < slice.length; i++) {
+    const line = slice[i]
+    if (/^\s+inject:\s*\[.*webStartup.*\]/.test(line)) return true
+    if (/^\s+inject:\s*(?:#.*)?$/.test(line)) {
+      const baseIndent = line.match(/^(\s+)/)[1].length
+      for (let j = i + 1; j < slice.length; j++) {
+        const next = slice[j]
+        if (!next.trim() || next.trim().startsWith('#')) continue
+        const indent = next.match(/^(\s*)/)[1].length
+        if (indent <= baseIndent && !/^\s*-\s/.test(next)) break
+        if (/^\s*-\s*['"]?webStartup['"]?\s*(?:#.*)?$/.test(next)) return true
+      }
+    }
+  }
+  return false
 }
 
 function parseQuotedStringList(rawList) {
@@ -108,9 +145,8 @@ function locateTrustedHostsField(lines, block) {
       break
     }
   }
-  if (configIdx === -1) return { found: false, configIdx: -1, configIndent: 2 }
+  if (configIdx === -1) return { found: false, supported: true, configIdx: -1, configIndent: 2 }
 
-  // Determine end of config mapping
   let configEnd = block.end
   for (let i = configIdx + 1; i < block.end; i++) {
     if (lines[i].trim() === '' || lines[i].trim().startsWith('#')) continue
@@ -127,7 +163,6 @@ function locateTrustedHostsField(lines, block) {
     const fieldIndent = m[1].length
     if (fieldIndent <= configIndent) continue
 
-    // Find end of this field (including multi-line continuations or YAML list items)
     let fieldEnd = i + 1
     while (fieldEnd < configEnd) {
       const line = lines[fieldEnd]
@@ -136,14 +171,12 @@ function locateTrustedHostsField(lines, block) {
         continue
       }
       const indent = line.match(/^(\s*)/)[1].length
-      // YAML list items under trustedHosts can be at fieldIndent or fieldIndent+2
       if (indent > fieldIndent || (indent === fieldIndent && /^\s*-\s/.test(line))) {
         fieldEnd++
         continue
       }
       break
     }
-    // Trim trailing blank/comment lines from the field range
     while (fieldEnd > i + 1 && (lines[fieldEnd - 1].trim() === '' || lines[fieldEnd - 1].trim().startsWith('#'))) {
       fieldEnd--
     }
@@ -152,10 +185,23 @@ function locateTrustedHostsField(lines, block) {
     const afterColon = m[2].trim()
     const joinedValue = [afterColon, ...rawSlice.slice(1).map(l => l.trim())].filter(Boolean).join(' ')
 
-    // Format A: !!js ([...]).concat(ctx.webStartup.trustedHosts ?? [])
+    // Format A1: DSH's own default `!!js ctx.webStartup.trustedHosts` (or with `?? []`)
+    if (/^!!js\s+ctx\.webStartup\.trustedHosts(?:\s*\?\?\s*\[\s*\])?\s*$/.test(joinedValue)) {
+      return { found: true, supported: true, kind: 'js-webstartup-bare', start: i, end: fieldEnd, indent: m[1], hosts: [] }
+    }
+
+    // Format A2: !!js ([...]).concat(ctx.webStartup.trustedHosts ?? [])
     const jsConcatMatch = joinedValue.match(/^!!js\s+\(\s*\[([\s\S]*?)\]\s*\)\.concat\(\s*ctx\.webStartup\.trustedHosts\s*\?\?\s*\[\s*\]\s*\)\s*$/)
     if (jsConcatMatch) {
       const hosts = parseQuotedStringList(jsConcatMatch[1])
+      if (hosts === null) return { found: true, supported: false }
+      return { found: true, supported: true, kind: 'js-concat', start: i, end: fieldEnd, indent: m[1], hosts }
+    }
+
+    // Format A3: !!js [..., ...ctx.webStartup.trustedHosts]
+    const jsSpreadMatch = joinedValue.match(/^!!js\s+\[\s*([\s\S]*?)\s*,?\s*\.\.\.ctx\.webStartup\.trustedHosts(?:\s*\?\?\s*\[\s*\])?\s*\]\s*$/)
+    if (jsSpreadMatch) {
+      const hosts = parseQuotedStringList(jsSpreadMatch[1])
       if (hosts === null) return { found: true, supported: false }
       return { found: true, supported: true, kind: 'js-concat', start: i, end: fieldEnd, indent: m[1], hosts }
     }
@@ -202,10 +248,18 @@ function formatTrustedHostsLine(indent, hosts, kind = 'js-concat') {
     if (!hosts.length) return [`${indent}trustedHosts: []`]
     return [`${indent}trustedHosts:`, ...hosts.map(h => `${indent}  - '${h}'`)]
   }
+  if (!hosts.length) {
+    return [`${indent}trustedHosts: !!js ctx.webStartup.trustedHosts`]
+  }
   const list = hosts.map(h => `'${h}'`).join(', ')
   return [`${indent}trustedHosts: !!js ([${list}]).concat(ctx.webStartup.trustedHosts ?? [])`]
 }
 
+/**
+ * Minimal managed `- id: connection` patch block: sets ONLY `trustedHosts` and preserves
+ * `--trusted-host` startup flags. Leaves `recovery`, `maxRequestBodyBytes`, and any future
+ * DSH connection fields to `dsh-client-connection`'s own schema defaults.
+ */
 function buildManagedConnectionBlock(hosts) {
   const list = hosts.map(h => `'${h}'`).join(', ')
   return [
@@ -214,13 +268,6 @@ function buildManagedConnectionBlock(hosts) {
     '  inject: [ webStartup ]',
     '  config:',
     `    trustedHosts: !!js ([${list}]).concat(ctx.webStartup.trustedHosts ?? [])`,
-    '    recovery:',
-    '      backoffBaseMs: 500',
-    '      backoffFactor: 2',
-    '      backoffMaxMs: 10000',
-    '      generationReadyWarnMs: 3000',
-    '      generationReadyTimeoutMs: 15000',
-    '    maxRequestBodyBytes: 314572800',
     MARKER_END,
   ]
 }
@@ -229,6 +276,9 @@ function buildManagedConnectionBlock(hosts) {
 export function inspectPatchText(text) {
   const content = typeof text === 'string' ? text : ''
   const lines = content ? content.replace(/\r\n/g, '\n').split('\n') : []
+  if (!isSupportedPatchRoot(lines)) {
+    return { supported: false, hasConnectionBlock: false, hasManagedBlock: false, hosts: [] }
+  }
   const block = findConnectionBlock(lines)
   const hasManagedBlock = content.includes(MARKER_START) && content.includes(MARKER_END)
   if (!block) {
@@ -247,10 +297,10 @@ export function inspectPatchText(text) {
 }
 
 /**
- * Pure transformation: apply add/remove/clear mutations to `cordis.patch.yml` text.
- * Returns `{ text, hosts, managedBlockRemoved }`.
+ * Pure transformation: apply add/remove mutations to `cordis.patch.yml` text
+ * without disturbing any unrelated DSH or user configuration.
  */
-export function transformPatchText(originalText, { add = [], remove = [], clearAll = false } = {}) {
+export function transformPatchText(originalText, { add = [], remove = [] } = {}) {
   const normalizedAdd = [...new Set(add.map(normalizeAuthority))]
   const normalizedRemove = new Set(remove.map(normalizeAuthority))
   const eol = originalText.includes('\r\n') ? '\r\n' : '\n'
@@ -258,20 +308,24 @@ export function transformPatchText(originalText, { add = [], remove = [], clearA
   const hadTrailingNewline = rawNormalized === '' || rawNormalized.endsWith('\n')
   const lines = rawNormalized === '' ? [] : (hadTrailingNewline ? rawNormalized.slice(0, -1).split('\n') : rawNormalized.split('\n'))
 
+  if (!isSupportedPatchRoot(lines)) {
+    const err = new Error('beside: unsupported cordis.patch.yml root structure')
+    err.code = 'UNSUPPORTED_PATCH_FORMAT'
+    throw err
+  }
+
   const block = findConnectionBlock(lines)
-  const hasManagedBlock = lines.includes(MARKER_START) && lines.includes(MARKER_END)
+  const mStart = lines.lastIndexOf(MARKER_START)
+  const mEnd = mStart !== -1 ? lines.indexOf(MARKER_END, mStart + 1) : -1
+  const blockIsManaged = Boolean(block && mStart !== -1 && mEnd > mStart && mStart <= block.start && mEnd >= block.end - 1)
 
   // Case 1: No `- id: connection` block exists yet
   if (!block) {
-    const nextHosts = clearAll ? [] : normalizedAdd.filter(h => !normalizedRemove.has(h))
+    const nextHosts = normalizedAdd.filter(h => !normalizedRemove.has(h))
     if (!nextHosts.length) {
       return { text: originalText, hosts: [], changed: false }
     }
-    const nextLines = [...lines]
-    if (nextLines.length > 0 && nextLines[nextLines.length - 1].trim() !== '') {
-      // Keep clean separation without adding spurious empty lines if already tidy
-    }
-    nextLines.push(...buildManagedConnectionBlock(nextHosts))
+    const nextLines = [...lines, ...buildManagedConnectionBlock(nextHosts)]
     return { text: nextLines.join(eol) + eol, hosts: nextHosts, changed: true }
   }
 
@@ -284,33 +338,36 @@ export function transformPatchText(originalText, { add = [], remove = [], clearA
   }
 
   const currentHosts = field.found ? field.hosts : []
-  let nextHosts = clearAll ? [] : [...currentHosts]
+  let nextHosts = [...currentHosts]
   for (const h of normalizedAdd) {
     if (!nextHosts.includes(h)) nextHosts.push(h)
   }
   nextHosts = nextHosts.filter(h => !normalizedRemove.has(h))
 
-  // If this entire block was created by dsh-beside and now has no hosts left, remove the whole block cleanly!
-  if (hasManagedBlock && nextHosts.length === 0) {
-    const mStart = lines.indexOf(MARKER_START)
-    const mEnd = lines.indexOf(MARKER_END)
-    if (mStart !== -1 && mEnd > mStart && mStart <= block.start && mEnd >= block.end - 1) {
-      const nextLines = [...lines.slice(0, mStart), ...lines.slice(mEnd + 1)]
-      const out = nextLines.length ? nextLines.join(eol) + eol : ''
-      return { text: out, hosts: [], changed: out !== originalText }
-    }
+  // If this entire block was created by dsh-beside and now has no hosts left, remove the whole block cleanly.
+  if (blockIsManaged && nextHosts.length === 0) {
+    const nextLines = [...lines.slice(0, mStart), ...lines.slice(mEnd + 1)]
+    const out = nextLines.length ? nextLines.join(eol) + eol : ''
+    return { text: out, hosts: [], changed: out !== originalText }
   }
 
+  const hasWebStartup = blockInjectsWebStartup(lines, block)
+  const preferredKind = hasWebStartup ? 'js-concat' : 'yaml-list'
   const nextLines = [...lines]
   if (field.found) {
-    const replacement = formatTrustedHostsLine(field.indent, nextHosts, field.kind)
+    const outKind = field.kind === 'js-webstartup-bare' && nextHosts.length === 0
+      ? 'js-webstartup-bare'
+      : field.kind === 'yaml-list'
+        ? 'yaml-list'
+        : preferredKind
+    const replacement = formatTrustedHostsLine(field.indent, nextHosts, outKind)
     nextLines.splice(field.start, field.end - field.start, ...replacement)
   } else if (field.configIdx !== -1) {
     if (!nextHosts.length) {
       return { text: originalText, hosts: [], changed: false }
     }
     const fieldIndent = ' '.repeat(field.configIndent + 2)
-    const insertLines = formatTrustedHostsLine(fieldIndent, nextHosts, 'js-concat')
+    const insertLines = formatTrustedHostsLine(fieldIndent, nextHosts, preferredKind)
     nextLines.splice(field.configIdx + 1, 0, ...insertLines)
   } else {
     if (!nextHosts.length) {
@@ -318,7 +375,7 @@ export function transformPatchText(originalText, { add = [], remove = [], clearA
     }
     const insertLines = [
       '  config:',
-      ...formatTrustedHostsLine('    ', nextHosts, 'js-concat'),
+      ...formatTrustedHostsLine('    ', nextHosts, preferredKind),
     ]
     nextLines.splice(block.end, 0, ...insertLines)
   }
@@ -344,7 +401,7 @@ async function atomicWrite(filePath, content, mode) {
   await rename(tempPath, filePath)
 }
 
-/** Profile-scoped manager for `cordis.patch.yml` trustedHosts + backup + managed-host tracking. */
+/** Profile-scoped manager for `cordis.patch.yml` trustedHosts + backup + strict ownership tracking. */
 export function createPatchConfigManager({ patchPath = null, dataDir = null } = {}) {
   const backupPath = dataDir ? `${dataDir}/cordis.patch.yml.bak` : null
   const metaPath = dataDir ? `${dataDir}/managed-trusted-hosts.json` : null
@@ -385,12 +442,14 @@ export function createPatchConfigManager({ patchPath = null, dataDir = null } = 
     try {
       const text = await readOptionalFile(patchPath)
       const info = inspectPatchText(text ?? '')
-      const managedHosts = await loadManagedHosts()
+      const managedSet = new Set(await loadManagedHosts())
       const configuredHosts = info.hosts
       const entries = configuredHosts.map(authority => ({
         authority,
+        managed: managedSet.has(authority),
         active: typeof liveCheckFn === 'function' ? Boolean(liveCheckFn(authority)) : false,
       }))
+      const managedHosts = entries.filter(item => item.managed).map(item => item.authority)
       const needsRestart = mutatedInProcess || entries.some(item => !item.active)
       return {
         available: true,
@@ -398,7 +457,7 @@ export function createPatchConfigManager({ patchPath = null, dataDir = null } = 
         patchPath,
         configuredHosts,
         entries,
-        managedHosts: managedHosts.filter(h => configuredHosts.includes(h)),
+        managedHosts,
         needsRestart,
       }
     } catch {
@@ -413,6 +472,8 @@ export function createPatchConfigManager({ patchPath = null, dataDir = null } = 
       throw err
     }
     const original = (await readOptionalFile(patchPath)) ?? ''
+    const existingInfo = inspectPatchText(original)
+    const preExistingSet = new Set(existingInfo.hosts)
     const managed = new Set(await loadManagedHosts())
 
     let mutation
@@ -425,7 +486,10 @@ export function createPatchConfigManager({ patchPath = null, dataDir = null } = 
       }
       const normalized = list.map(normalizeAuthority)
       mutation = transformPatchText(original, { add: normalized })
-      for (const h of normalized) managed.add(h)
+      // Only claim ownership of hosts that were actually newly added by this plugin.
+      for (const h of normalized) {
+        if (!preExistingSet.has(h)) managed.add(h)
+      }
     } else if (action === 'remove') {
       const list = Array.isArray(hosts) && hosts.length ? hosts : (host ? [host] : [])
       if (!list.length) {
@@ -434,12 +498,22 @@ export function createPatchConfigManager({ patchPath = null, dataDir = null } = 
         throw err
       }
       const normalized = list.map(normalizeAuthority)
-      mutation = transformPatchText(original, { remove: normalized })
-      for (const h of normalized) managed.delete(h)
+      // Protect pre-existing user/DSH entries: only allow removing hosts managed by this plugin.
+      const removable = normalized.filter(h => managed.has(h))
+      if (!removable.length) {
+        const err = new Error('beside: cannot remove pre-existing trustedHost not added by dsh-beside')
+        err.code = 'HOST_NOT_MANAGED'
+        throw err
+      }
+      mutation = transformPatchText(original, { remove: removable })
+      for (const h of removable) managed.delete(h)
     } else if (action === 'clear') {
-      // Clear all configured trustedHosts entries cleanly (or remove managed block if we created it).
-      mutation = transformPatchText(original, { clearAll: true })
-      managed.clear()
+      // Strictly remove ONLY hosts added by dsh-beside; never delete pre-existing DSH/user hosts.
+      const removable = [...managed].filter(h => preExistingSet.has(h))
+      mutation = removable.length
+        ? transformPatchText(original, { remove: removable })
+        : { text: original, hosts: existingInfo.hosts, changed: false }
+      for (const h of removable) managed.delete(h)
     } else {
       const err = new Error('beside: invalid trusted-hosts action')
       err.code = 'INVALID_ACTION'

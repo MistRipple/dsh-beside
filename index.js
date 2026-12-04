@@ -842,12 +842,14 @@ export function apply(ctx, config = {}) {
       } catch (error) {
         const code = error?.code === 'UNSUPPORTED_PATCH_FORMAT'
           ? 'unsupported-format'
-          : error?.code === 'PATCH_UNAVAILABLE'
-            ? 'patch-unavailable'
-            : error?.code === 'INVALID_ACTION'
-              ? 'invalid-action'
-              : 'invalid-host'
-        sendJson(res, code === 'unsupported-format' ? 409 : 400, { error: code })
+          : error?.code === 'HOST_NOT_MANAGED'
+            ? 'host-not-managed'
+            : error?.code === 'PATCH_UNAVAILABLE'
+              ? 'patch-unavailable'
+              : error?.code === 'INVALID_ACTION'
+                ? 'invalid-action'
+                : 'invalid-host'
+        sendJson(res, code === 'unsupported-format' || code === 'host-not-managed' ? 409 : 400, { error: code })
         return
       }
       await Promise.all([ensureCustomLoaded(), tunnel.ensureLoaded(), pairedDevices.ensureLoaded()])

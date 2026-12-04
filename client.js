@@ -125,18 +125,20 @@ window.__ModuleLoader__.load({
       trustAutoSetupBusy: 'Writing…',
       trustOneClickAdd: 'Add to trustedHosts',
       trustSectionTitle: 'Trusted hosts config',
-      trustSectionHint: 'Managed in this profile’s cordis.patch.yml (auto-backed up before first edit).',
+      trustSectionHint: 'Updates only entries added by this plugin inside cordis.patch.yml; pre-existing DSH settings and hosts are never modified or deleted.',
       trustActive: 'Active',
       trustPendingRestart: 'Restart to apply',
+      trustManagedBadge: 'Added by plugin',
+      trustExistingBadge: 'Pre-existing',
       trustRestartBanner: 'Configuration updated. Restart DeepSeek Harness once to apply changes.',
       trustAddedNotice: 'Added to trustedHosts. Restart DeepSeek Harness once to activate QR pairing.',
-      trustRemovedNotice: 'Updated trustedHosts. Restart DeepSeek Harness once for removal to take effect.',
-      trustClearedNotice: 'Cleared trustedHosts config. Restart DeepSeek Harness once to take effect.',
-      trustClearAll: 'Clean up config',
+      trustRemovedNotice: 'Removed plugin entry from trustedHosts. Restart DeepSeek Harness once to apply.',
+      trustClearedNotice: 'Cleaned up all entries added by this plugin (pre-existing DSH config preserved). Restart DeepSeek Harness once to apply.',
+      trustClearAll: 'Clean up plugin config',
       trustConfirmClear: 'Confirm cleanup',
       trustCancel: 'Cancel',
       trustRemove: 'Remove',
-      trustEmptyAfterClear: 'All trustedHosts entries have been cleared. Restart DeepSeek Harness to apply.',
+      trustEmptyAfterClear: 'All entries added by this plugin have been removed cleanly. Restart DeepSeek Harness to apply.',
       trustFailed: 'Could not update cordis.patch.yml. You can still copy the snippet manually.',
       trustUnsupported: 'Existing trustedHosts uses a custom JS expression. Please edit cordis.patch.yml manually.',
     }
@@ -250,18 +252,20 @@ window.__ModuleLoader__.load({
       trustAutoSetupBusy: '正在写入…',
       trustOneClickAdd: '一键加入',
       trustSectionTitle: '信任主机配置（trustedHosts）',
-      trustSectionHint: '自动读写当前 profile 的 cordis.patch.yml（首次修改前自动备份原文件）。',
+      trustSectionHint: '仅管理本插件写入的 trustedHosts 条目，绝不修改或删除 DSH 及你原有的其他配置（首次修改前自动备份）。',
       trustActive: '已生效',
       trustPendingRestart: '重启后生效',
+      trustManagedBadge: '本插件写入',
+      trustExistingBadge: '原有配置',
       trustRestartBanner: '配置已写入，请重启一次 DeepSeek Harness 使其生效。',
       trustAddedNotice: '已写入 trustedHosts，请重启一次 DeepSeek Harness 后即可扫码配对。',
-      trustRemovedNotice: '已更新 trustedHosts，重启 DeepSeek Harness 后生效。',
-      trustClearedNotice: '已一键清理 trustedHosts 配置，重启 DeepSeek Harness 后生效。',
-      trustClearAll: '一键清理配置',
+      trustRemovedNotice: '已移除本插件写入的条目，重启 DeepSeek Harness 后生效。',
+      trustClearedNotice: '已清理本插件写入的全部配置（原有 DSH 配置未受影响），重启 DeepSeek Harness 后生效。',
+      trustClearAll: '一键清理本插件配置',
       trustConfirmClear: '确认清理',
       trustCancel: '取消',
       trustRemove: '移除',
-      trustEmptyAfterClear: '已清空 trustedHosts 配置，重启 DeepSeek Harness 后生效。',
+      trustEmptyAfterClear: '本插件写入的配置已全部清理还原，重启 DeepSeek Harness 后生效。',
       trustFailed: '写入 cordis.patch.yml 失败，可改用上方复制片段手动配置。',
       trustUnsupported: '检测到现有 trustedHosts 为自定义 JS 表达式，为避免破坏原配置请手动编辑 cordis.patch.yml。',
     }
@@ -1503,6 +1507,7 @@ window.__ModuleLoader__.load({
     function TrustedHostsSection({ state, onStateChange, t }) {
       const cfg = state?.patchConfig
       const entries = Array.isArray(cfg?.entries) ? cfg.entries : []
+      const managedCount = entries.filter(item => item.managed).length
       const [busy, setBusy] = React.useState(null)
       const [confirmClear, setConfirmClear] = React.useState(false)
       const [notice, setNotice] = React.useState(null)
@@ -1531,7 +1536,7 @@ window.__ModuleLoader__.load({
           h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
             h('h2', null, t('trustSectionTitle')),
             entries.length > 0 && h('span', { className: 'beside-badge', 'data-tone': 'accent' }, String(entries.length))),
-          cfg.supported && entries.length > 0 && (confirmClear
+          cfg.supported && managedCount > 0 && (confirmClear
             ? h('div', { className: 'beside-btn-group' },
               h(ControlButton, {
                 variant: 'danger',
@@ -1561,8 +1566,10 @@ window.__ModuleLoader__.load({
                   h('span', { className: 'beside-addr', dir: 'ltr' }, item.authority),
                   h('span', { className: 'beside-badge', 'data-tone': item.active ? 'ready' : 'warn' },
                     item.active && h('span', { className: 'beside-dot', 'aria-hidden': true }),
-                    item.active ? t('trustActive') : t('trustPendingRestart')))),
-              cfg.supported && h('div', { className: 'beside-row-actions' },
+                    item.active ? t('trustActive') : t('trustPendingRestart')),
+                  h('span', { className: 'beside-badge', 'data-tone': item.managed ? 'accent' : undefined },
+                    item.managed ? t('trustManagedBadge') : t('trustExistingBadge')))),
+              cfg.supported && item.managed && h('div', { className: 'beside-row-actions' },
                 h(ControlButton, {
                   variant: 'ghost',
                   disabled: busy !== null,

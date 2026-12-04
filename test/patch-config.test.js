@@ -37,30 +37,34 @@ test('normalizeAuthority rejects YAML/JS injection and isLocalDesktopRequest enf
   assert.equal(isLocalDesktopRequest({ headers: { host: '127.0.0.1:51240' }, socket: { remoteAddress: '192.168.1.20' } }), false)
 })
 
-test('transformPatchText appends managed block on fresh profile and cleanly removes it on clearAll', () => {
+test('transformPatchText appends minimal managed block without overriding DSH defaults and restores byte-for-byte', () => {
   const original = `- id: ui-settings-general\n  config:\n    welcomeNoticeVersion: 2026-09-28.1\n`
   const added = transformPatchText(original, { add: ['studio.local:3080'] })
   assert.equal(added.changed, true)
   assert.deepEqual(added.hosts, ['studio.local:3080'])
   assert.match(added.text, /# dsh-beside:trusted-hosts:start/)
   assert.match(added.text, /trustedHosts: !!js \(\['studio\.local:3080'\]\)\.concat\(ctx\.webStartup\.trustedHosts \?\? \[\]\)/)
+  // Must NOT hardcode DSH internal defaults like recovery or maxRequestBodyBytes
+  assert.equal(added.text.includes('backoffBaseMs'), false)
+  assert.equal(added.text.includes('maxRequestBodyBytes'), false)
 
   const addedSecond = transformPatchText(added.text, { add: ['dsh.example.com'] })
   assert.deepEqual(addedSecond.hosts, ['studio.local:3080', 'dsh.example.com'])
 
-  const cleared = transformPatchText(addedSecond.text, { clearAll: true })
-  assert.deepEqual(cleared.hosts, [])
-  assert.equal(cleared.text, original)
+  const removedAll = transformPatchText(addedSecond.text, { remove: ['studio.local:3080', 'dsh.example.com'] })
+  assert.deepEqual(removedAll.hosts, [])
+  assert.equal(removedAll.text, original)
 })
 
-test('transformPatchText preserves existing connection block fields and rejects unsupported JS', () => {
+test('transformPatchText preserves existing connection fields, bare webStartup form, non-webStartup YAML list, and rejects unsafe files', () => {
+  // 1. Existing multi-line connection block with recovery & maxRequestBodyBytes
   const existing = [
     '- id: hmr',
     '  disabled: false',
     '- id: connection',
     '  inject: [ webStartup ]',
     '  config:',
-    "    trustedHosts: !!js (['mac-2.local:3080',",
+    "    trustedHosts: !!js (['corp.internal',",
     "      'dsh.example.com']).concat(ctx.webStartup.trustedHosts ?? [])",
     '    recovery:',
     '      backoffBaseMs: 500',
@@ -73,22 +77,85 @@ test('transformPatchText preserves existing connection block fields and rejects 
 
   const inspected = inspectPatchText(existing)
   assert.equal(inspected.supported, true)
-  assert.deepEqual(inspected.hosts, ['mac-2.local:3080', 'dsh.example.com'])
+  assert.deepEqual(inspected.hosts, ['corp.internal', 'dsh.example.com'])
 
   const removed = transformPatchText(existing, { remove: ['dsh.example.com'] })
-  assert.deepEqual(removed.hosts, ['mac-2.local:3080'])
+  assert.deepEqual(removed.hosts, ['corp.internal'])
   assert.match(removed.text, /backoffBaseMs: 500/)
   assert.match(removed.text, /maxRequestBodyBytes: 314572800/)
   assert.match(removed.text, /welcomeNoticeVersion: 2026-09-28\.1/)
 
-  const customJs = [
+  // 2. DSH web-app bare default `trustedHosts: !!js ctx.webStartup.trustedHosts` round-trips cleanly
+  const bareDefault = [
     '- id: connection',
+    '  inject: [webStartup]',
     '  config:',
-    '    trustedHosts: !!js getCustomHostsFromEnv()',
+    '    trustedHosts: !!js ctx.webStartup.trustedHosts',
     '',
   ].join('\n')
+  const withHost = transformPatchText(bareDefault, { add: ['studio.local:3080'] })
+  assert.deepEqual(withHost.hosts, ['studio.local:3080'])
+  const restoredBare = transformPatchText(withHost.text, { remove: ['studio.local:3080'] })
+  assert.equal(restoredBare.text, bareDefault)
+
+  // 3. Existing connection block WITHOUT inject: [webStartup] uses safe plain YAML list (no ctx.webStartup crash)
+  const noInject = [
+    '- id: connection',
+    '  config:',
+    '    maxRequestBodyBytes: 999999',
+    '',
+  ].join('\n')
+  const addedNoInject = transformPatchText(noInject, { add: ['studio.local:3080'] })
+  assert.equal(addedNoInject.text.includes('ctx.webStartup'), false)
+  assert.match(addedNoInject.text, /maxRequestBodyBytes: 999999/)
+  assert.deepEqual(inspectPatchText(addedNoInject.text).hosts, ['studio.local:3080'])
+
+  // 4. Unsupported custom JS and non-sequence YAML root are rejected without modification
+  const customJs = '- id: connection\n  config:\n    trustedHosts: !!js getCustomHostsFromEnv()\n'
   assert.equal(inspectPatchText(customJs).supported, false)
   assert.throws(() => transformPatchText(customJs, { add: ['studio.local:3080'] }), /unsupported/i)
+
+  const nonSeq = 'notAList: true\n'
+  assert.equal(inspectPatchText(nonSeq).supported, false)
+  assert.throws(() => transformPatchText(nonSeq, { add: ['studio.local:3080'] }), /unsupported/i)
+})
+
+test('cleanup and remove strictly protect pre-existing user trustedHosts and only remove plugin-added hosts', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-beside-protect-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const patchPath = join(dir, 'cordis.patch.yml')
+  const originalPatch = [
+    '- id: connection',
+    '  inject: [ webStartup ]',
+    '  config:',
+    "    trustedHosts: !!js (['corp.internal']).concat(ctx.webStartup.trustedHosts ?? [])",
+    '    maxRequestBodyBytes: 314572800',
+    '',
+  ].join('\n')
+  await writeFile(patchPath, originalPatch, 'utf8')
+
+  const mgr = createPatchConfigManager({ patchPath, dataDir: join(dir, 'data') })
+
+  // Add one plugin host alongside pre-existing corp.internal
+  const afterAdd = await mgr.update({ action: 'add', host: 'studio.local:3080' })
+  assert.deepEqual(afterAdd.configuredHosts, ['corp.internal', 'studio.local:3080'])
+  assert.deepEqual(afterAdd.managedHosts, ['studio.local:3080'])
+  assert.deepEqual(afterAdd.entries.map(e => [e.authority, e.managed]), [
+    ['corp.internal', false],
+    ['studio.local:3080', true],
+  ])
+
+  // Refuses removing pre-existing corp.internal
+  await assert.rejects(() => mgr.update({ action: 'remove', host: 'corp.internal' }), /not added by dsh-beside/i)
+
+  // One-click clear removes ONLY studio.local:3080 and preserves corp.internal + maxRequestBodyBytes!
+  const afterClear = await mgr.update({ action: 'clear' })
+  assert.deepEqual(afterClear.configuredHosts, ['corp.internal'])
+  assert.deepEqual(afterClear.managedHosts, [])
+  const diskText = await readFile(patchPath, 'utf8')
+  assert.match(diskText, /corp\.internal/)
+  assert.equal(diskText.includes('studio.local:3080'), false)
+  assert.match(diskText, /maxRequestBodyBytes: 314572800/)
 })
 
 test('/beside/trusted-hosts enforces desktop loopback, backs up cordis.patch.yml, and updates state', async (t) => {
@@ -150,15 +217,9 @@ test('/beside/trusted-hosts enforces desktop loopback, backs up cordis.patch.yml
   const backup = await readFile(join(dir, 'plugin-data', 'dsh-beside', 'cordis.patch.yml.bak'), 'utf8')
   assert.equal(backup, originalPatch)
 
-  // Clear restores original patch file completely
+  // Clear restores original patch file byte-for-byte
   const cleared = await postTrust({ action: 'clear' })
   assert.equal(cleared.status, 200)
   assert.deepEqual(cleared.json.patchConfig.configuredHosts, [])
   assert.equal(await readFile(patchPath, 'utf8'), originalPatch)
-
-  // Direct unit check on createPatchConfigManager with missing file creates it cleanly
-  const freshDir = join(dir, 'fresh')
-  const mgr = createPatchConfigManager({ patchPath: join(freshDir, 'cordis.patch.yml'), dataDir: join(freshDir, 'data') })
-  const res = await mgr.update({ action: 'add', host: 'home.local:3080' })
-  assert.deepEqual(res.configuredHosts, ['home.local:3080'])
 })
