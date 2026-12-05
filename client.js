@@ -6,7 +6,7 @@
  * supplied by the optional remote-connection extension when its owner gate is open.
  */
 window.__ModuleLoader__.load({
-  id: '@local/dsh-beside',
+  id: 'dsh-beside',
   factory(require) {
     const React = require('react')
     const { createPortal } = require('react-dom')
@@ -1318,7 +1318,7 @@ window.__ModuleLoader__.load({
       const primary = addresses[0] ?? null
       const secondary = addresses.slice(1)
       const hasReadyAddress = Boolean(primary || custom)
-      const [mode, setMode] = React.useState(custom ? 'remote' : 'lan')
+      const [mode, setMode] = React.useState(primary ? 'lan' : custom ? 'remote' : 'lan')
       const [trustBusy, setTrustBusy] = React.useState(null)
       const [trustFeedback, setTrustFeedback] = React.useState(null)
       const canAutoTrust = DESKTOP && Boolean(state?.patchConfig?.available && state?.patchConfig?.supported)
@@ -1388,14 +1388,14 @@ window.__ModuleLoader__.load({
           showTabs && h('div', { className: 'beside-tabs', role: 'tablist' },
             h('button', {
               type: 'button', role: 'tab', className: 'beside-tab',
-              'aria-selected': activeMode === 'remote',
-              onClick: () => setMode('remote'),
-            }, t('qrTabRemote')),
-            h('button', {
-              type: 'button', role: 'tab', className: 'beside-tab',
               'aria-selected': activeMode === 'lan',
               onClick: () => setMode('lan'),
-            }, t('qrTabLan'))),
+            }, t('qrTabLan')),
+            h('button', {
+              type: 'button', role: 'tab', className: 'beside-tab',
+              'aria-selected': activeMode === 'remote',
+              onClick: () => setMode('remote'),
+            }, t('qrTabRemote'))),
           heroBody,
           activeMode === 'lan' && secondary.length > 0 && h('div', { className: 'beside-divider' },
             h('div', { className: 'beside-subhead' }, t('otherAddresses')),
@@ -2013,7 +2013,7 @@ window.__ModuleLoader__.load({
           }, HeaderServerSwitch))
         }
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 30, label: () => t('phoneAccess') }, BesideIcon))
-        ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({ name: 'plugins.bundle.config', key: '@local/dsh-beside', locale: 'dsh-beside', inject: panelProps(true) }, BesidePanel))
+        ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({ name: 'plugins.bundle.config', key: 'dsh-beside', locale: 'dsh-beside', inject: panelProps(true) }, BesidePanel))
       },
     }
   },
