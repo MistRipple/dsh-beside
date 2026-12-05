@@ -40,7 +40,7 @@ The list is stored in this browser on the bookmarked origin. The list host must 
 
 ## Remote access (bring your own network address)
 
-Outside your local Wi-Fi, you can connect through your own tunnel or reverse proxy (such as **Tailscale Serve**, **Cloudflare Tunnel**, **FRP**, or Nginx/Caddy) without relying on any third-party relay built into Beside:
+Outside your local Wi-Fi, you can connect through your own reverse proxy or relay (such as **Tailscale Serve**, **FRP**, or Nginx/Caddy) without relying on any third-party relay built into Beside:
 
 1. Point your tunnel or proxy to Beside’s fixed loopback forwarding target (`http://127.0.0.1:3080` by default). Because Beside binds `127.0.0.1:<port>` in addition to LAN interfaces, your tunnel configuration stays valid across DSH Desktop restarts and Wi-Fi changes.
 2. Add your external domain (bare authority without scheme, e.g. `mac2.example.com`) to `connection.trustedHosts` in this profile and restart DSH.

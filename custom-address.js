@@ -1,6 +1,6 @@
 /**
  * Validation and profile-scoped persistence for a user-configured remote DSH address
- * (e.g. Cloudflare Tunnel, Tailscale Serve, FRP, or a custom reverse proxy).
+ * (e.g. Tailscale Serve, FRP, or a custom reverse proxy).
  */
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'

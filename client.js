@@ -57,13 +57,13 @@ window.__ModuleLoader__.load({
       remoteQrTitle: 'Scan for remote access',
       remoteQrHint: 'Scan with your phone from any network. Native DSH pairing and trust still apply.',
       remoteTitle: 'Remote access',
-      remoteSubtitle: 'Connect outside your local Wi-Fi via Cloudflare Tunnel, Tailscale Serve, FRP, or a reverse proxy.',
+      remoteSubtitle: 'Connect outside your local Wi-Fi via Tailscale Serve, FRP, or your own reverse proxy.',
       remoteNotConfigured: 'Not configured',
       remoteConfigure: 'Configure',
       remoteCollapse: 'Done',
       localTargetLabel: 'Local forwarding target',
       localTargetFixed: 'Fixed port',
-      localTargetHint: 'Point your tunnel or reverse proxy to this address so it stays valid across DSH restarts and Wi-Fi changes.',
+      localTargetHint: 'Point your reverse proxy or relay to this address so it stays valid across DSH restarts and Wi-Fi changes.',
       remoteInputLabel: 'Your external DSH URL',
       remotePlaceholder: 'https://dsh.example.com',
       remoteSave: 'Save',
@@ -78,31 +78,8 @@ window.__ModuleLoader__.load({
       remoteSaveFailed: 'Could not save the remote address. Check the connection and try again.',
       remoteRestartNeeded: 'Restart DSH Desktop once to activate the new remote-address endpoint.',
       remoteFromConfig: 'Loaded from profile config (cordis.patch.yml). Saving here overrides it for this profile.',
-      remoteGuideToggle: 'Need a fixed remote address? View setup options',
-      remoteGuideTailscale: 'Tailscale (free, no domain required): run tailscale serve --https=443 {target}, add the generated <host>.ts.net hostname to trustedHosts, and paste the URL above.',
-      remoteGuideCf: 'Cloudflare Named Tunnel (own domain, free HTTPS): create a tunnel in Cloudflare Zero Trust pointing your domain to {target}, add that domain to trustedHosts, and paste the Tunnel Token below to start with one click.',
-      tunnelTitle: 'Cloudflare Tunnel (one-click)',
-      tunnelStatusRunning: 'Connected',
-      tunnelStatusStarting: 'Connecting…',
-      tunnelStatusStopped: 'Stopped',
-      tunnelStatusError: 'Error',
-      tunnelNotInstalled: 'cloudflared was not found on this machine. Install it (e.g. brew install cloudflared) to enable one-click launch.',
-      tunnelTokenLabel: 'Tunnel Token',
-      tunnelTokenPlaceholder: 'Paste Cloudflare Tunnel Token (eyJ…)',
-      tunnelTokenSavedPlaceholder: 'Token saved (leave blank to keep current token)',
-      tunnelAutoStart: 'Start automatically with DSH',
-      tunnelStart: 'Start tunnel',
-      tunnelStop: 'Stop tunnel',
-      tunnelSaveStart: 'Save & start',
-      tunnelSave: 'Save',
-      tunnelClear: 'Clear token',
-      tunnelSaved: 'Tunnel settings saved.',
-      tunnelStarted: 'Cloudflare Tunnel starting…',
-      tunnelStopped: 'Cloudflare Tunnel stopped.',
-      tunnelCleared: 'Tunnel token removed.',
-      tunnelInvalidToken: 'Invalid Cloudflare Tunnel Token format.',
-      tunnelMissingToken: 'Enter a Cloudflare Tunnel Token first.',
-      tunnelFailed: 'Could not update Cloudflare Tunnel. Check the token and try again.',
+      remoteGuideToggle: 'Need a fixed remote address? View setup tip',
+      remoteGuideTailscale: 'Tailscale (free, no domain required): run tailscale serve --https=443 {target}, add the generated <host>.ts.net hostname to allowed hosts, and paste the URL above.',
       pendingTrustConfigLabel: 'Profile config file',
       pendingTrustSnippetLabel: 'Copy trustedHosts config snippet',
       pairedTitle: 'Paired devices',
@@ -192,13 +169,13 @@ window.__ModuleLoader__.load({
       remoteQrTitle: '远程扫码打开',
       remoteQrHint: '在任意网络下用手机扫码打开，同样沿用 DSH 原生配对审批与信任校验。',
       remoteTitle: '远程访问',
-      remoteSubtitle: '不在同一 Wi-Fi 时，可通过 Cloudflare Tunnel、Tailscale Serve、FRP 或反向代理接入。',
+      remoteSubtitle: '不在同一 Wi-Fi 时，可通过 Tailscale Serve、FRP 或自有反向代理接入。',
       remoteNotConfigured: '未配置外网地址',
       remoteConfigure: '配置',
       remoteCollapse: '收起',
       localTargetLabel: '本机转发目标',
       localTargetFixed: '固定端口',
-      localTargetHint: '将你的隧道或反向代理指向此地址，重启 DSH 或切换 Wi-Fi 均无需修改。',
+      localTargetHint: '将你的反向代理或内网穿透指向此地址，重启 DSH 或切换 Wi-Fi 均无需修改。',
       remoteInputLabel: '你的远程访问地址',
       remotePlaceholder: 'https://dsh.example.com',
       remoteSave: '保存',
@@ -213,31 +190,8 @@ window.__ModuleLoader__.load({
       remoteSaveFailed: '保存远程地址失败，请检查连接后重试。',
       remoteRestartNeeded: '请先重启一次桌面 DSH 以加载新版后端接口，再保存远程地址。',
       remoteFromConfig: '当前地址来自 profile 配置（cordis.patch.yml）；在此保存将覆盖该值。',
-      remoteGuideToggle: '如何获取固定远程地址？查看免费接入方案',
-      remoteGuideTailscale: 'Tailscale（免费免域名、地址永久固定）：安装后运行 tailscale serve --https=443 {target}，将生成的 <设备>.ts.net 加入 trustedHosts 并填入上方。',
-      remoteGuideCf: 'Cloudflare 命名隧道（自有域名免费 HTTPS）：在 Cloudflare Zero Trust 新建 Tunnel 把自有域名指向 {target}，将域名加入 trustedHosts，并在下方粘贴 Tunnel Token 即可一键启停。',
-      tunnelTitle: 'Cloudflare Tunnel 一键启停',
-      tunnelStatusRunning: '已连接',
-      tunnelStatusStarting: '连接中…',
-      tunnelStatusStopped: '未启动',
-      tunnelStatusError: '连接异常',
-      tunnelNotInstalled: '本机未检测到 cloudflared。安装后（macOS 可执行 brew install cloudflared）即可在面板中一键启停。',
-      tunnelTokenLabel: 'Tunnel Token',
-      tunnelTokenPlaceholder: '粘贴 Cloudflare Tunnel Token（eyJ…）',
-      tunnelTokenSavedPlaceholder: '已保存 Token（留空则保持当前 Token 不变）',
-      tunnelAutoStart: '随 DSH 启动自动连接',
-      tunnelStart: '启动隧道',
-      tunnelStop: '停止隧道',
-      tunnelSaveStart: '保存并启动',
-      tunnelSave: '保存配置',
-      tunnelClear: '清除 Token',
-      tunnelSaved: '隧道配置已保存。',
-      tunnelStarted: '正在启动 Cloudflare Tunnel…',
-      tunnelStopped: 'Cloudflare Tunnel 已停止。',
-      tunnelCleared: '已清除 Tunnel Token。',
-      tunnelInvalidToken: 'Tunnel Token 格式无效，请粘贴完整的 Cloudflare Tunnel Token。',
-      tunnelMissingToken: '请先填入 Cloudflare Tunnel Token。',
-      tunnelFailed: 'Cloudflare Tunnel 操作失败，请检查 Token 或网络后重试。',
+      remoteGuideToggle: '如何配置固定远程地址？查看参考',
+      remoteGuideTailscale: 'Tailscale（免费免域名、地址永久固定）：安装后运行 tailscale serve --https=443 {target}，将生成的 <设备>.ts.net 加入允许访问的地址并填入上方。',
       pendingTrustConfigLabel: '配置文件路径',
       pendingTrustSnippetLabel: '复制 trustedHosts 配置片段',
       pairedTitle: '已配对设备',
@@ -1255,26 +1209,6 @@ window.__ModuleLoader__.load({
       return data
     }
 
-    async function controlTunnel(payload) {
-      const response = await fetch(apiUrl('beside/tunnel'), {
-        method: 'POST',
-        credentials: 'same-origin',
-        cache: 'no-store',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      })
-      let data = null
-      try { data = await response.json() } catch { /* Non-JSON error body */ }
-      if (!response.ok) {
-        const error = new Error(data?.error || `request failed (${response.status})`)
-        error.status = response.status
-        error.code = data?.error || null
-        error.state = data?.state || null
-        throw error
-      }
-      return data
-    }
-
     async function mutatePairedDevices(payload) {
       const response = await fetch(apiUrl('beside/paired-devices'), {
         method: 'POST',
@@ -1786,152 +1720,21 @@ window.__ModuleLoader__.load({
             h('p', { className: 'beside-caption' }, t('pairedNote')))))
     }
 
-    function TunnelSubsection({ tunnel, onStateChange, t }) {
-      const [tokenDraft, setTokenDraft] = React.useState('')
-      const [autoStart, setAutoStart] = React.useState(Boolean(tunnel?.autoStart))
-      const [busy, setBusy] = React.useState(false)
-      const [notice, setNotice] = React.useState(null)
-
-      React.useEffect(() => {
-        setAutoStart(Boolean(tunnel?.autoStart))
-      }, [tunnel?.autoStart])
-
-      React.useEffect(() => {
-        if (tunnel?.status !== 'starting') return
-        const ac = new AbortController()
-        const timer = setInterval(async () => {
-          try {
-            const snap = await readState(ac.signal)
-            if (!ac.signal.aborted) onStateChange(snap)
-          } catch { /* Ignore transient poll errors. */ }
-        }, 1200)
-        return () => { ac.abort(); clearInterval(timer) }
-      }, [tunnel?.status, onStateChange])
-
-      const runAction = async (payload, okKey) => {
-        if (busy) return
-        setBusy(true)
-        setNotice(null)
-        try {
-          const snapshot = await controlTunnel(payload)
-          onStateChange(snapshot)
-          if (payload.action === 'save' || payload.action === 'clear') setTokenDraft('')
-          if (okKey) setNotice({ tone: 'ok', text: t(okKey) })
-        } catch (err) {
-          if (err?.state) onStateChange(err.state)
-          let text = t('tunnelFailed')
-          if (err?.code === 'invalid-token') text = t('tunnelInvalidToken')
-          else if (err?.code === 'missing-token') text = t('tunnelMissingToken')
-          else if (err?.code === 'cloudflared-not-found') text = t('tunnelNotInstalled')
-          else if (err?.status === 404 || err?.status === 405) text = t('remoteRestartNeeded')
-          setNotice({ tone: 'error', text })
-        } finally {
-          setBusy(false)
-        }
-      }
-
-      const status = tunnel?.status ?? 'stopped'
-      const isRunning = status === 'running' || status === 'starting'
-      const statusMeta = status === 'running'
-        ? { tone: 'ready', label: t('tunnelStatusRunning') }
-        : status === 'starting'
-          ? { tone: 'accent', label: t('tunnelStatusStarting') }
-          : status === 'error'
-            ? { tone: 'error', label: t('tunnelStatusError') }
-            : { tone: undefined, label: t('tunnelStatusStopped') }
-
-      const onSubmit = (event) => {
-        event.preventDefault()
-        const trimmed = tokenDraft.trim()
-        if (!trimmed && !tunnel?.hasToken) {
-          setNotice({ tone: 'error', text: t('tunnelMissingToken') })
-          return
-        }
-        const payload = { action: 'save', autoStart, start: !isRunning }
-        if (trimmed) payload.token = trimmed
-        void runAction(payload, isRunning ? 'tunnelSaved' : 'tunnelStarted')
-      }
-
-      return h('div', { className: 'beside-form beside-divider' },
-        h('div', { className: 'beside-section-head' },
-          h('span', { className: 'beside-field-label' }, t('tunnelTitle')),
-          h('span', { className: 'beside-badge', 'data-tone': statusMeta.tone },
-            h('span', { className: 'beside-dot', 'aria-hidden': true }), statusMeta.label)),
-        tunnel && !tunnel.available
-          ? h('p', { className: 'beside-caption' }, t('tunnelNotInstalled'))
-          : h('form', { style: { display: 'flex', flexDirection: 'column', gap: '10px' }, onSubmit },
-            h('div', { className: 'beside-input-row' },
-              h('input', {
-                className: 'beside-input',
-                type: 'password',
-                dir: 'ltr',
-                autoComplete: 'off',
-                autoCapitalize: 'none',
-                spellCheck: false,
-                'aria-label': t('tunnelTokenLabel'),
-                placeholder: tunnel?.hasToken ? t('tunnelTokenSavedPlaceholder') : t('tunnelTokenPlaceholder'),
-                value: tokenDraft,
-                disabled: busy,
-                onChange: (event) => setTokenDraft(event.target.value),
-              })),
-            h('div', { className: 'beside-tunnel-actions' },
-              h('label', { className: 'beside-check' },
-                h('input', {
-                  type: 'checkbox',
-                  checked: autoStart,
-                  disabled: busy,
-                  onChange: (event) => {
-                    const checked = event.target.checked
-                    setAutoStart(checked)
-                    if (tunnel?.hasToken) void runAction({ action: 'save', autoStart: checked }, 'tunnelSaved')
-                  },
-                }),
-                t('tunnelAutoStart')),
-              h('div', { className: 'beside-btn-group' },
-                isRunning
-                  ? h(ControlButton, {
-                    variant: 'danger',
-                    disabled: busy,
-                    onClick: () => void runAction({ action: 'stop' }, 'tunnelStopped'),
-                  }, t('tunnelStop'))
-                  : h(ControlButton, {
-                    type: 'submit',
-                    variant: 'primary',
-                    disabled: busy,
-                  }, tokenDraft.trim() ? t('tunnelSaveStart') : t('tunnelStart')),
-                tokenDraft.trim() && isRunning && h(ControlButton, {
-                  type: 'submit',
-                  disabled: busy,
-                }, t('tunnelSave')),
-                tunnel?.hasToken && h(ControlButton, {
-                  variant: 'ghost',
-                  disabled: busy,
-                  onClick: () => void runAction({ action: 'clear' }, 'tunnelCleared'),
-                }, t('tunnelClear')))),
-            tunnel?.lastError && h('p', { className: 'beside-error', role: 'alert' }, tunnel.lastError),
-            notice && h('p', {
-              className: notice.tone === 'error' ? 'beside-error' : 'beside-caption',
-              role: notice.tone === 'error' ? 'alert' : 'status',
-            }, notice.text)))
-    }
-
     function CustomAddressSection({ state, onStateChange, t }) {
       const custom = state?.customAddress ?? null
-      const tunnel = state?.tunnel ?? null
       const localTarget = state?.localTarget ?? `http://127.0.0.1:${state?.port ?? 3080}`
       const [draft, setDraft] = React.useState(custom?.root ? custom.root.replace(/\/$/, '') : '')
       const [saving, setSaving] = React.useState(false)
-      const [quickBusy, setQuickBusy] = React.useState(false)
       const [feedback, setFeedback] = React.useState(null)
-      const [expanded, setExpanded] = React.useState(() => Boolean((custom && !custom.trusted) || tunnel?.status === 'error'))
+      const [expanded, setExpanded] = React.useState(() => Boolean(custom && !custom.trusted))
 
       React.useEffect(() => {
         setDraft(custom?.root ? custom.root.replace(/\/$/, '') : '')
       }, [custom?.root])
 
       React.useEffect(() => {
-        if ((custom && !custom.trusted) || tunnel?.status === 'error') setExpanded(true)
-      }, [Boolean(custom && !custom.trusted), tunnel?.status])
+        if (custom && !custom.trusted) setExpanded(true)
+      }, [Boolean(custom && !custom.trusted)])
 
       const submit = async (nextUrl) => {
         if (saving) return
@@ -1954,39 +1757,10 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const quickToggleTunnel = async () => {
-        if (quickBusy) return
-        setQuickBusy(true)
-        try {
-          const running = tunnel?.status === 'running' || tunnel?.status === 'starting'
-          const snapshot = await controlTunnel({ action: running ? 'stop' : 'start' })
-          onStateChange(snapshot)
-        } catch (err) {
-          if (err?.state) onStateChange(err.state)
-          setExpanded(true)
-        } finally {
-          setQuickBusy(false)
-        }
-      }
-
       const onFormSubmit = (event) => {
         event.preventDefault()
         void submit(draft.trim())
       }
-
-      const tunnelStatus = tunnel?.status ?? 'stopped'
-      const tunnelRunning = tunnelStatus === 'running' || tunnelStatus === 'starting'
-      const tunnelBadge = tunnel?.hasToken && h('span', {
-        className: 'beside-badge',
-        'data-tone': tunnelStatus === 'running' ? 'ready' : tunnelStatus === 'starting' ? 'accent' : tunnelStatus === 'error' ? 'error' : undefined,
-      }, h('span', { className: 'beside-dot', 'aria-hidden': true }),
-      tunnelStatus === 'running'
-        ? t('tunnelStatusRunning')
-        : tunnelStatus === 'starting'
-          ? t('tunnelStatusStarting')
-          : tunnelStatus === 'error'
-            ? t('tunnelStatusError')
-            : t('tunnelStatusStopped'))
 
       const statusBadge = custom && h('span', {
         className: 'beside-badge',
@@ -1996,7 +1770,7 @@ window.__ModuleLoader__.load({
       return h('section', { className: 'beside-section' },
         h('div', { className: 'beside-section-head' },
           h('h2', null, t('remoteTitle')),
-          h('div', { className: 'beside-btn-group' }, statusBadge, tunnelBadge)),
+          statusBadge),
         h('div', { className: 'beside-card' },
           h('div', { className: 'beside-row' },
             h('div', { className: 'beside-row-main' },
@@ -2005,11 +1779,6 @@ window.__ModuleLoader__.load({
                 : h('p', { className: 'beside-muted' }, t('remoteNotConfigured')),
               h('p', { className: 'beside-caption' }, custom ? `${t('localTargetLabel')}: ${localTarget}` : t('remoteSubtitle'))),
             h('div', { className: 'beside-row-actions' },
-              !expanded && tunnel?.available && tunnel?.hasToken && h(ControlButton, {
-                variant: tunnelRunning ? 'danger' : 'primary',
-                disabled: quickBusy,
-                onClick: () => void quickToggleTunnel(),
-              }, tunnelRunning ? t('tunnelStop') : t('tunnelStart')),
               h(ControlButton, {
                 variant: expanded ? 'ghost' : 'default',
                 onClick: () => setExpanded((prev) => !prev),
@@ -2068,7 +1837,6 @@ window.__ModuleLoader__.load({
                     },
                   }, t('trustOneClickAdd')),
                   h(CopyButton, { value: custom.authority, t })))),
-            DESKTOP && h(TunnelSubsection, { tunnel: state?.tunnel, onStateChange, t }),
             h('div', { className: 'beside-card-pad beside-divider', style: { display: 'flex', flexDirection: 'column', gap: '6px' } },
               h('div', { className: 'beside-field-label' },
                 h('span', null, t('localTargetLabel')),
@@ -2081,7 +1849,6 @@ window.__ModuleLoader__.load({
             h('details', { className: 'beside-disclosure' },
               h('summary', null, t('remoteGuideToggle'), h(ChevronsIcon, { size: 12 })),
               h('ol', { className: 'beside-guide-list' },
-                h('li', null, t('remoteGuideCf').replace('{target}', localTarget)),
                 h('li', null, t('remoteGuideTailscale').replace('{target}', localTarget)))))))
     }
 

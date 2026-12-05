@@ -19,7 +19,7 @@ Enable **Phone access** on every DSH instance you want to reach from your phone.
 
 ## Remote access (custom address)
 
-When you are away from your local Wi-Fi, you can configure your own remote URL (via **Tailscale Serve**, **Cloudflare Tunnel**, **FRP**, or a reverse proxy) under **Remote access (custom address)** in the panel:
+When you are away from your local Wi-Fi, you can configure your own remote URL (via **Tailscale Serve**, **FRP**, or a reverse proxy) under **Remote access** in the panel:
 
 - Point your tunnel or proxy to the fixed loopback target shown in the panel (`http://127.0.0.1:3080` by default).
 - Add the external hostname to `connection.trustedHosts` and restart DSH.

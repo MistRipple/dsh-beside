@@ -30,7 +30,6 @@ import { promisify } from 'node:util'
 import { createJoinCode } from './join-code.js'
 import { isTrustedAddress } from './trust.js'
 import { normalizeCustomAddress, loadCustomAddress, saveCustomAddress } from './custom-address.js'
-import { createTunnelManager } from './cloudflared.js'
 import { parsePeerTarget, proxyHttp, proxyUpgrade, loadPeers, savePeers } from './proxy.js'
 import { createPairedDeviceStore } from './paired-devices.js'
 import { createPatchConfigManager, isLocalDesktopRequest } from './patch-config.js'
@@ -372,16 +371,10 @@ export function apply(ctx, config = {}) {
   const profilePatchPath = profileDir ? join(profileDir, 'cordis.patch.yml') : null
   const dataDir = resolveDataDir(ctx, config)
   const storagePath = dataDir ? join(dataDir, 'custom-address.json') : null
-  const tunnelStoragePath = dataDir ? join(dataDir, 'cloudflared.json') : null
   const peersStoragePath = dataDir ? join(dataDir, 'peers.json') : null
   const pairedStoragePath = dataDir ? join(dataDir, 'paired-devices.json') : null
   const pairedDevices = createPairedDeviceStore({ storagePath: pairedStoragePath })
   const patchConfigManager = createPatchConfigManager({ patchPath: profilePatchPath, dataDir })
-  const tunnel = createTunnelManager({
-    storagePath: tunnelStoragePath,
-    warn: (error) => ctx.logger?.warn?.(error),
-  })
-  ctx.effect(() => () => tunnel.dispose(), 'beside: cloudflared tunnel')
 
   // Same-origin peer proxy registry: mounts `/beside/s/<id>` + `/beside/s/<id>/api/remote.mux`
   // so multi-server switching inside an iOS Home Screen PWA never crosses origins.
@@ -531,7 +524,6 @@ export function apply(ctx, config = {}) {
       ...current,
       joinCode,
       customAddress: customAddressState(),
-      tunnel: tunnel.state(),
       pairedDevices: pairedDevices.list(),
       profilePatchPath,
       patchConfig,
@@ -588,7 +580,7 @@ export function apply(ctx, config = {}) {
     path: '/beside/state',
     auth: 'required',
     resource: async () => {
-      await Promise.all([ensureCustomLoaded(), tunnel.ensureLoaded(), pairedDevices.ensureLoaded()])
+      await Promise.all([ensureCustomLoaded(), pairedDevices.ensureLoaded()])
       return Response.json(await buildStatePayload(), { headers: { 'Cache-Control': 'no-store' } })
     },
   }), 'beside: published addresses')
@@ -627,55 +619,6 @@ export function apply(ctx, config = {}) {
       sendJson(res, 200, await buildStatePayload())
     },
   }), 'beside: custom remote address')
-  ctx.effect(() => ctx.webServer.register({
-    kind: 'exact',
-    path: '/beside/tunnel',
-    auth: 'required',
-    handler: async (req, res) => {
-      if (req.method !== 'POST') {
-        sendJson(res, 405, { error: 'method-not-allowed' }, { Allow: 'POST' })
-        return
-      }
-      await Promise.all([ensureCustomLoaded(), tunnel.ensureLoaded()])
-      let body
-      try {
-        body = await readJsonBody(req, MAX_CUSTOM_BODY_BYTES)
-      } catch (error) {
-        sendJson(res, error?.code === 'BODY_TOO_LARGE' ? 413 : 400, { error: 'invalid-json' })
-        return
-      }
-      const action = body?.action
-      try {
-        if (action === 'save') {
-          const update = {}
-          if (typeof body.token === 'string' && body.token.trim() !== '') update.token = body.token
-          if (typeof body.autoStart === 'boolean') update.autoStart = body.autoStart
-          await tunnel.configure(update)
-          if (body.start) await tunnel.start()
-        } else if (action === 'start') {
-          await tunnel.start()
-        } else if (action === 'stop') {
-          await tunnel.stop()
-        } else if (action === 'clear') {
-          await tunnel.clear()
-        } else {
-          sendJson(res, 400, { error: 'invalid-action' })
-          return
-        }
-      } catch (error) {
-        const code = error?.code === 'CLOUDFLARED_NOT_FOUND'
-          ? 'cloudflared-not-found'
-          : error?.code === 'MISSING_TOKEN'
-            ? 'missing-token'
-            : /invalid cloudflared tunnel token/i.test(String(error?.message))
-              ? 'invalid-token'
-              : 'tunnel-failed'
-        sendJson(res, code === 'tunnel-failed' ? 500 : 400, { error: code, state: await buildStatePayload() })
-        return
-      }
-      sendJson(res, 200, await buildStatePayload())
-    },
-  }), 'beside: cloudflared control')
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: '/beside/peers',
@@ -854,7 +797,7 @@ export function apply(ctx, config = {}) {
         sendJson(res, code === 'unsupported-format' || code === 'host-not-managed' ? 409 : 400, { error: code })
         return
       }
-      await Promise.all([ensureCustomLoaded(), tunnel.ensureLoaded(), pairedDevices.ensureLoaded()])
+      await Promise.all([ensureCustomLoaded(), pairedDevices.ensureLoaded()])
       sendJson(res, 200, await buildStatePayload())
     },
   }), 'beside: trusted hosts config')
@@ -865,5 +808,5 @@ export function apply(ctx, config = {}) {
     timer.unref()
     return () => clearInterval(timer)
   }, 'beside: interface polling')
-  return Promise.all([ensureCustomLoaded(), ensurePeersLoaded(), pairedDevices.ensureLoaded(), refresh()]).then(() => tunnel.boot())
+  return Promise.all([ensureCustomLoaded(), ensurePeersLoaded(), pairedDevices.ensureLoaded(), refresh()])
 }

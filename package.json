@@ -30,7 +30,6 @@
     "index.js",
     "trust.js",
     "custom-address.js",
-    "cloudflared.js",
     "proxy.js",
     "paired-devices.js",
     "patch-config.js",
