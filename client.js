@@ -21,7 +21,7 @@ window.__ModuleLoader__.load({
       openServerList: 'Open server list',
       serverSwitchDesc: 'Switch between multiple DSH servers in one tab. Each server manages its own sign-in and sessions.',
       currentServer: 'Current server',
-      subtitle: 'Open the sessions on this computer from a phone on the same Wi-Fi.',
+      subtitle: 'Open the sessions on this computer from your phone over local Wi-Fi or a remote address.',
       loading: 'Checking addresses…',
       retry: 'Retry',
       readFailed: 'Could not load the current addresses. Check the connection and retry.',
@@ -38,8 +38,9 @@ window.__ModuleLoader__.load({
       copyAddress: 'Copy {url}',
       qrTitle: 'Scan with your phone',
       qrHint: 'Open this address with your phone’s camera, then pair once to use the same sessions.',
-      pendingTrustTitle: 'Awaiting trustedHosts',
-      pendingTrustHint: 'Add the host and port below to connection.trustedHosts in your profile, then restart DSH.',
+      pendingTrustTitle: 'Enable phone access',
+      pendingTrustHint: 'Add a local address below and restart DSH once to generate the pairing QR code.',
+      pendingTrustManualToggle: 'Manual config & YAML snippet',
       pairingTitle: 'How to connect',
       pairingPhone: 'On the same Wi-Fi, scan the QR code or open a phone address, then tap “Request to pair”.',
       pairingBrowser: 'Open Settings → Remote connection in a signed-in browser on this computer and approve the matching code.',
@@ -55,8 +56,11 @@ window.__ModuleLoader__.load({
       remoteBadge: 'Remote address',
       remoteQrTitle: 'Scan for remote access',
       remoteQrHint: 'Scan with your phone from any network. Native DSH pairing and trust still apply.',
-      remoteTitle: 'Remote access (custom address)',
-      remoteSubtitle: 'Outside your local Wi-Fi, connect via Cloudflare Tunnel, Tailscale Serve, FRP, or your own reverse proxy.',
+      remoteTitle: 'Remote access',
+      remoteSubtitle: 'Connect outside your local Wi-Fi via Cloudflare Tunnel, Tailscale Serve, FRP, or a reverse proxy.',
+      remoteNotConfigured: 'Not configured',
+      remoteConfigure: 'Configure',
+      remoteCollapse: 'Done',
       localTargetLabel: 'Local forwarding target',
       localTargetFixed: 'Fixed port',
       localTargetHint: 'Point your tunnel or reverse proxy to this address so it stays valid across DSH restarts and Wi-Fi changes.',
@@ -116,11 +120,12 @@ window.__ModuleLoader__.load({
       pairedDaysAgo: '{n}d ago',
       pairedRename: 'Rename',
       pairedRemove: 'Remove',
+      pairedConfirmRemove: 'Confirm',
       pairedSave: 'Save',
       pairedCancel: 'Cancel',
       pairedClearExpired: 'Clear expired',
       pairedPlaceholder: 'e.g. My iPhone',
-      pairedNote: 'DSH uses stateless 30-day session cookies without per-device server revocation. Removing an entry clears this list only; to sign out a phone early, clear its site data.',
+      pairedNote: 'Sessions last 30 days. Removing an entry clears this list only; to sign out a phone early, clear its site data.',
       trustAutoSetup: 'One-click setup',
       trustAutoSetupBusy: 'Writing…',
       trustOneClickAdd: 'Add',
@@ -151,7 +156,7 @@ window.__ModuleLoader__.load({
       openServerList: '打开服务器列表',
       serverSwitchDesc: '在同一标签页切换多台 DSH 服务器，每台独立管理登录与会话记录。',
       currentServer: '当前服务器',
-      subtitle: '在同一 Wi-Fi 下，用手机打开这台电脑上的 DSH 会话。',
+      subtitle: '用手机扫码或通过远程地址访问本台电脑的 DSH 会话。',
       loading: '正在检查可用地址…',
       retry: '重试',
       readFailed: '无法读取当前地址，请检查连接后重试。',
@@ -168,8 +173,9 @@ window.__ModuleLoader__.load({
       copyAddress: '复制 {url}',
       qrTitle: '手机扫码打开',
       qrHint: '用手机系统相机扫码打开地址，首次配对后即可同步使用桌面会话。',
-      pendingTrustTitle: '待加入 trustedHosts 的主机',
-      pendingTrustHint: '将下方主机名（含端口）加入当前 profile 的 connection.trustedHosts 并重启 DSH。',
+      pendingTrustTitle: '开启手机访问',
+      pendingTrustHint: '将下方本机地址加入允许列表并重启一次 DSH，即可生成二维码供手机扫码配对。',
+      pendingTrustManualToggle: '手动配置路径与 YAML 片段',
       pairingTitle: '连接步骤',
       stableNote: '优先保存 .local 地址：电脑更换局域网 IP 后无需重新收藏。',
       securityNote: '本插件不签发凭据，配对审批始终在电脑端完成。',
@@ -185,8 +191,11 @@ window.__ModuleLoader__.load({
       remoteBadge: '远程地址',
       remoteQrTitle: '远程扫码打开',
       remoteQrHint: '在任意网络下用手机扫码打开，同样沿用 DSH 原生配对审批与信任校验。',
-      remoteTitle: '远程访问（自定义地址）',
-      remoteSubtitle: '不在同一局域网时，可通过 Cloudflare Tunnel、Tailscale Serve、FRP 或自有反向代理接入，并在此配置访问地址。',
+      remoteTitle: '远程访问',
+      remoteSubtitle: '不在同一 Wi-Fi 时，可通过 Cloudflare Tunnel、Tailscale Serve、FRP 或反向代理接入。',
+      remoteNotConfigured: '未配置外网地址',
+      remoteConfigure: '配置',
+      remoteCollapse: '收起',
       localTargetLabel: '本机转发目标',
       localTargetFixed: '固定端口',
       localTargetHint: '将你的隧道或反向代理指向此地址，重启 DSH 或切换 Wi-Fi 均无需修改。',
@@ -246,11 +255,12 @@ window.__ModuleLoader__.load({
       pairedDaysAgo: '{n} 天前',
       pairedRename: '备注',
       pairedRemove: '移除',
+      pairedConfirmRemove: '确认移除',
       pairedSave: '保存',
       pairedCancel: '取消',
       pairedClearExpired: '清理已过期',
       pairedPlaceholder: '例如：我的 iPhone',
-      pairedNote: 'DSH 底层使用 30 天无状态签名 Cookie，不支持服务端单设备撤销。移除仅清理此处展示记录；如需提前让某台手机退出，请在该手机浏览器清除站点数据。',
+      pairedNote: '会话有效期 30 天；移除仅清理此处记录，如需提前退出请在对应手机清除站点数据。',
       trustAutoSetup: '一键补齐配置',
       trustAutoSetupBusy: '正在写入…',
       trustOneClickAdd: '加入',
@@ -1458,56 +1468,62 @@ window.__ModuleLoader__.load({
             secondary.map((entry) => h(AddressRow, { key: `${entry.interface}:${entry.host}`, state, entry, t }))))
       }
 
-      // Show awaiting-trustedHosts guidance only during initial setup when no working address is ready yet.
+      // First-run onboarding: when no address is trusted yet but local candidates exist,
+      // replace the empty state with one focused setup card instead of showing two cards.
       const primaryCandidate = pendingTrust[0] ? `${pendingTrust[0].host}:${state.port}` : null
       const configuredSet = new Set(state?.patchConfig?.configuredHosts ?? [])
       const trustSnippet = primaryCandidate
         ? `- id: connection\n  inject: [webStartup]\n  config:\n    trustedHosts: !!js (['${primaryCandidate}']).concat(ctx.webStartup.trustedHosts ?? [])`
         : null
-      const trustBlock = hasReadyAddress || pendingTrust.length === 0 ? null : h('section', { className: 'beside-section' },
-        h('div', { className: 'beside-section-head' },
-          h('h2', null, t('pendingTrustTitle')),
-          canAutoTrust && primaryCandidate && !configuredSet.has(primaryCandidate.toLowerCase()) && h(ControlButton, {
-            variant: 'primary',
-            disabled: trustBusy !== null,
-            onClick: () => void addTrustAuthorities([primaryCandidate], '__primary__'),
-          }, trustBusy === '__primary__' ? t('trustAutoSetupBusy') : t('trustAutoSetup'))),
-        h('div', { className: 'beside-card' },
-          h('div', { className: 'beside-card-pad' },
-            h('p', { className: 'beside-muted' }, t('pendingTrustHint')),
-            state?.profilePatchPath && h('p', { className: 'beside-caption', style: { marginTop: '6px' } },
-              t('pendingTrustConfigLabel'), ': ', h('code', { dir: 'ltr' }, state.profilePatchPath)),
-            trustFeedback && h('p', {
-              className: trustFeedback.tone === 'error' ? 'beside-error' : 'beside-caption',
-              style: { marginTop: '8px', fontWeight: 500 },
-              role: trustFeedback.tone === 'error' ? 'alert' : 'status',
-            }, trustFeedback.text)),
-          pendingTrust.map((entry) => {
-            const authority = `${entry.host}:${state.port}`
-            const alreadyConfigured = configuredSet.has(authority.toLowerCase())
-            return h('div', { className: 'beside-row beside-divider', key: `${entry.interface}:${entry.host}` },
-              h('div', { className: 'beside-row-main' },
-                h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
-                  h('div', { className: 'beside-addr', dir: 'ltr' }, authority),
-                  alreadyConfigured && h('span', { className: 'beside-badge', 'data-tone': 'warn' }, t('trustPendingRestart'))),
-                h('p', { className: 'beside-caption' }, entry.interface)),
-              h('div', { className: 'beside-row-actions' },
-                canAutoTrust && !alreadyConfigured && h(ControlButton, {
-                  variant: 'primary',
-                  disabled: trustBusy !== null,
-                  onClick: () => void addTrustAuthorities([authority], authority),
-                }, trustBusy === authority ? t('trustAutoSetupBusy') : t('trustOneClickAdd')),
-                h(CopyButton, { value: authority, t })))
-          }),
-          trustSnippet && h('div', { className: 'beside-row beside-divider' },
-            h('div', { className: 'beside-row-main' },
-              h('p', { className: 'beside-caption' }, t('pendingTrustSnippetLabel'))),
-            h('div', { className: 'beside-row-actions' },
-              h(CopyButton, { value: trustSnippet, t })))))
+      if (!hasReadyAddress && pendingTrust.length > 0) {
+        const manualDetails = (state?.profilePatchPath || trustSnippet) && h('div', { className: 'beside-card-pad', style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
+          state?.profilePatchPath && h('p', { className: 'beside-caption' },
+            t('pendingTrustConfigLabel'), ': ', h('code', { dir: 'ltr' }, state.profilePatchPath)),
+          trustSnippet && h('div', { className: 'beside-link-row' },
+            h('p', { className: 'beside-caption', style: { flex: 1 } }, t('pendingTrustSnippetLabel')),
+            h(CopyButton, { value: trustSnippet, t })))
 
-      return h(React.Fragment, null,
-        h('section', { className: 'beside-section' }, mainCard),
-        trustBlock)
+        return h('section', { className: 'beside-section' },
+          h('div', { className: 'beside-section-head' },
+            h('h2', null, t('pendingTrustTitle')),
+            canAutoTrust && primaryCandidate && !configuredSet.has(primaryCandidate.toLowerCase()) && h(ControlButton, {
+              variant: 'primary',
+              disabled: trustBusy !== null,
+              onClick: () => void addTrustAuthorities([primaryCandidate], '__primary__'),
+            }, trustBusy === '__primary__' ? t('trustAutoSetupBusy') : t('trustAutoSetup'))),
+          h('div', { className: 'beside-card' },
+            h('div', { className: 'beside-card-pad' },
+              h('p', { className: 'beside-muted' }, t('pendingTrustHint')),
+              trustFeedback && h('p', {
+                className: trustFeedback.tone === 'error' ? 'beside-error' : 'beside-caption',
+                style: { marginTop: '8px', fontWeight: 500 },
+                role: trustFeedback.tone === 'error' ? 'alert' : 'status',
+              }, trustFeedback.text)),
+            pendingTrust.map((entry, idx) => {
+              const authority = `${entry.host}:${state.port}`
+              const alreadyConfigured = configuredSet.has(authority.toLowerCase())
+              return h('div', { className: 'beside-row beside-divider', key: `${entry.interface}:${entry.host}` },
+                h('div', { className: 'beside-row-main' },
+                  h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
+                    h('div', { className: 'beside-addr', dir: 'ltr' }, authority),
+                    alreadyConfigured && h('span', { className: 'beside-badge', 'data-tone': 'warn' }, t('trustPendingRestart'))),
+                  h('p', { className: 'beside-caption' }, entry.stable ? t('trustCandidateStableDesc') : t('trustCandidateIpDesc'))),
+                h('div', { className: 'beside-row-actions' },
+                  canAutoTrust && !alreadyConfigured && h(ControlButton, {
+                    variant: idx === 0 ? 'primary' : 'default',
+                    disabled: trustBusy !== null,
+                    onClick: () => void addTrustAuthorities([authority], authority),
+                  }, trustBusy === authority ? t('trustAutoSetupBusy') : t('trustOneClickAdd')),
+                  !canAutoTrust && h(CopyButton, { value: authority, t })))
+            }),
+            manualDetails && (canAutoTrust
+              ? h('details', { className: 'beside-disclosure' },
+                h('summary', null, t('pendingTrustManualToggle'), h(ChevronsIcon, { size: 12 })),
+                manualDetails)
+              : h('div', { className: 'beside-divider' }, manualDetails))))
+      }
+
+      return h('section', { className: 'beside-section' }, mainCard)
     }
 
     function TrustedHostsSection({ state, onStateChange, t }) {
@@ -1622,9 +1638,16 @@ window.__ModuleLoader__.load({
               h('code', { dir: 'ltr' }, cfg.patchPath)))))
     }
 
+    function isLoopbackIp(ip) {
+      if (typeof ip !== 'string') return false
+      const clean = ip.trim().toLowerCase()
+      return clean === '::1' || clean === 'localhost' || clean.startsWith('127.')
+    }
+
     function PairedDevicesSection({ devices, onDevicesChange, t }) {
       const list = Array.isArray(devices) ? devices : []
       const [editingId, setEditingId] = React.useState(null)
+      const [confirmRemoveId, setConfirmRemoveId] = React.useState(null)
       const [draft, setDraft] = React.useState('')
       const [busyId, setBusyId] = React.useState(null)
       const hasExpired = list.some(item => item.expired)
@@ -1653,6 +1676,7 @@ window.__ModuleLoader__.load({
         try {
           const updated = await mutatePairedDevices({ action: 'remove', id })
           if (updated) onDevicesChange(updated)
+          setConfirmRemoveId(null)
         } finally {
           setBusyId(null)
         }
@@ -1688,7 +1712,7 @@ window.__ModuleLoader__.load({
               const statusText = row.expired ? t('pairedExpired') : row.active ? t('pairedActive') : t('pairedIdle')
               const metaParts = []
               if (row.host) metaParts.push(row.host)
-              if (row.sourceIp) metaParts.push(row.sourceIp)
+              if (row.sourceIp && !isLoopbackIp(row.sourceIp)) metaParts.push(row.sourceIp)
               if (row.lastSeenAt && !row.expired) metaParts.push(t('pairedLastSeen').replace('{time}', formatRelativeTime(row.lastSeenAt, t)))
               const dateParts = []
               if (row.pairedAt) dateParts.push(t('pairedAt').replace('{time}', formatShortDate(row.pairedAt)))
@@ -1731,19 +1755,32 @@ window.__ModuleLoader__.load({
                     h('span', { className: 'beside-badge', 'data-tone': tone },
                       row.active && !row.expired && h('span', { className: 'beside-dot', 'aria-hidden': true }),
                       statusText)),
-                  metaParts.length > 0 && h('p', { className: 'beside-caption', dir: 'ltr' }, metaParts.join(' · ')),
+                  metaParts.length > 0 && h('p', { className: 'beside-caption' }, metaParts.join(' · ')),
                   dateParts.length > 0 && h('p', { className: 'beside-caption' }, dateParts.join(' · '))),
                 h('div', { className: 'beside-row-actions' },
-                  h(ControlButton, {
-                    variant: 'ghost',
-                    disabled: busyId === row.id,
-                    onClick: () => { setEditingId(row.id); setDraft(row.customLabel || '') },
-                  }, t('pairedRename')),
-                  h(ControlButton, {
-                    variant: 'danger',
-                    disabled: busyId === row.id,
-                    onClick: () => void removeRow(row.id),
-                  }, t('pairedRemove'))))
+                  confirmRemoveId === row.id
+                    ? h(React.Fragment, null,
+                      h(ControlButton, {
+                        variant: 'danger',
+                        disabled: busyId === row.id,
+                        onClick: () => void removeRow(row.id),
+                      }, t('pairedConfirmRemove')),
+                      h(ControlButton, {
+                        variant: 'ghost',
+                        disabled: busyId === row.id,
+                        onClick: () => setConfirmRemoveId(null),
+                      }, t('pairedCancel')))
+                    : h(React.Fragment, null,
+                      h(ControlButton, {
+                        variant: 'ghost',
+                        disabled: busyId === row.id,
+                        onClick: () => { setConfirmRemoveId(null); setEditingId(row.id); setDraft(row.customLabel || '') },
+                      }, t('pairedRename')),
+                      h(ControlButton, {
+                        variant: 'danger',
+                        disabled: busyId === row.id,
+                        onClick: () => { setEditingId(null); setConfirmRemoveId(row.id) },
+                      }, t('pairedRemove')))))
             }),
           h('div', { className: 'beside-card-pad beside-divider' },
             h('p', { className: 'beside-caption' }, t('pairedNote')))))
@@ -1880,14 +1917,21 @@ window.__ModuleLoader__.load({
 
     function CustomAddressSection({ state, onStateChange, t }) {
       const custom = state?.customAddress ?? null
+      const tunnel = state?.tunnel ?? null
       const localTarget = state?.localTarget ?? `http://127.0.0.1:${state?.port ?? 3080}`
       const [draft, setDraft] = React.useState(custom?.root ? custom.root.replace(/\/$/, '') : '')
       const [saving, setSaving] = React.useState(false)
+      const [quickBusy, setQuickBusy] = React.useState(false)
       const [feedback, setFeedback] = React.useState(null)
+      const [expanded, setExpanded] = React.useState(() => Boolean((custom && !custom.trusted) || tunnel?.status === 'error'))
 
       React.useEffect(() => {
         setDraft(custom?.root ? custom.root.replace(/\/$/, '') : '')
       }, [custom?.root])
+
+      React.useEffect(() => {
+        if ((custom && !custom.trusted) || tunnel?.status === 'error') setExpanded(true)
+      }, [Boolean(custom && !custom.trusted), tunnel?.status])
 
       const submit = async (nextUrl) => {
         if (saving) return
@@ -1910,10 +1954,39 @@ window.__ModuleLoader__.load({
         }
       }
 
+      const quickToggleTunnel = async () => {
+        if (quickBusy) return
+        setQuickBusy(true)
+        try {
+          const running = tunnel?.status === 'running' || tunnel?.status === 'starting'
+          const snapshot = await controlTunnel({ action: running ? 'stop' : 'start' })
+          onStateChange(snapshot)
+        } catch (err) {
+          if (err?.state) onStateChange(err.state)
+          setExpanded(true)
+        } finally {
+          setQuickBusy(false)
+        }
+      }
+
       const onFormSubmit = (event) => {
         event.preventDefault()
         void submit(draft.trim())
       }
+
+      const tunnelStatus = tunnel?.status ?? 'stopped'
+      const tunnelRunning = tunnelStatus === 'running' || tunnelStatus === 'starting'
+      const tunnelBadge = tunnel?.hasToken && h('span', {
+        className: 'beside-badge',
+        'data-tone': tunnelStatus === 'running' ? 'ready' : tunnelStatus === 'starting' ? 'accent' : tunnelStatus === 'error' ? 'error' : undefined,
+      }, h('span', { className: 'beside-dot', 'aria-hidden': true }),
+      tunnelStatus === 'running'
+        ? t('tunnelStatusRunning')
+        : tunnelStatus === 'starting'
+          ? t('tunnelStatusStarting')
+          : tunnelStatus === 'error'
+            ? t('tunnelStatusError')
+            : t('tunnelStatusStopped'))
 
       const statusBadge = custom && h('span', {
         className: 'beside-badge',
@@ -1923,11 +1996,80 @@ window.__ModuleLoader__.load({
       return h('section', { className: 'beside-section' },
         h('div', { className: 'beside-section-head' },
           h('h2', null, t('remoteTitle')),
-          statusBadge),
+          h('div', { className: 'beside-btn-group' }, statusBadge, tunnelBadge)),
         h('div', { className: 'beside-card' },
-          h('div', { className: 'beside-card-pad', style: { display: 'flex', flexDirection: 'column', gap: '12px' } },
-            h('p', { className: 'beside-muted' }, t('remoteSubtitle')),
-            h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px' } },
+          h('div', { className: 'beside-row' },
+            h('div', { className: 'beside-row-main' },
+              custom
+                ? h('div', { className: 'beside-addr', dir: 'ltr' }, custom.root.replace(/\/$/, ''))
+                : h('p', { className: 'beside-muted' }, t('remoteNotConfigured')),
+              h('p', { className: 'beside-caption' }, custom ? `${t('localTargetLabel')}: ${localTarget}` : t('remoteSubtitle'))),
+            h('div', { className: 'beside-row-actions' },
+              !expanded && tunnel?.available && tunnel?.hasToken && h(ControlButton, {
+                variant: tunnelRunning ? 'danger' : 'primary',
+                disabled: quickBusy,
+                onClick: () => void quickToggleTunnel(),
+              }, tunnelRunning ? t('tunnelStop') : t('tunnelStart')),
+              h(ControlButton, {
+                variant: expanded ? 'ghost' : 'default',
+                onClick: () => setExpanded((prev) => !prev),
+              }, expanded ? t('remoteCollapse') : t('remoteConfigure')))),
+          expanded && h(React.Fragment, null,
+            h('form', { className: 'beside-form beside-divider', onSubmit: onFormSubmit },
+              h('label', { className: 'beside-field-label', htmlFor: 'beside-remote-url' }, t('remoteInputLabel')),
+              h('div', { className: 'beside-input-row' },
+                h('input', {
+                  id: 'beside-remote-url',
+                  className: 'beside-input',
+                  type: 'url',
+                  dir: 'ltr',
+                  inputMode: 'url',
+                  autoComplete: 'off',
+                  autoCapitalize: 'none',
+                  spellCheck: false,
+                  placeholder: t('remotePlaceholder'),
+                  value: draft,
+                  disabled: saving,
+                  onChange: (event) => setDraft(event.target.value),
+                }),
+                h(ControlButton, { type: 'submit', variant: 'primary', disabled: saving },
+                  saving ? t('remoteSaving') : t('remoteSave')),
+                custom && h(ControlButton, {
+                  variant: 'ghost',
+                  disabled: saving,
+                  onClick: () => void submit(''),
+                }, t('remoteClear'))),
+              custom?.source === 'config' && h('p', { className: 'beside-caption' }, t('remoteFromConfig')),
+              feedback && h('p', {
+                className: feedback.tone === 'error' ? 'beside-error' : 'beside-caption',
+                role: feedback.tone === 'error' ? 'alert' : 'status',
+              }, feedback.text)),
+            custom && !custom.trusted && h('div', { className: 'beside-caution', style: { marginBottom: '14px' }, role: 'note' },
+              h(CautionIcon, { className: 'beside-caution-icon' }),
+              h('div', { className: 'beside-caution-body' },
+                h('span', null, t('remoteUntrustedHint').replace('{authority}', custom.authority)),
+                h('div', { className: 'beside-caution-row' },
+                  h('code', { className: 'beside-inline-code', dir: 'ltr' }, custom.authority),
+                  DESKTOP && state?.patchConfig?.available && state?.patchConfig?.supported && !(state.patchConfig.configuredHosts ?? []).includes(custom.authority.toLowerCase()) && h(ControlButton, {
+                    variant: 'primary',
+                    disabled: saving,
+                    onClick: () => {
+                      setSaving(true)
+                      setFeedback(null)
+                      void mutateTrustedHosts({ action: 'add', host: custom.authority })
+                        .then((snap) => {
+                          onStateChange(snap)
+                          setFeedback({ tone: 'ok', text: t('trustAddedNotice') })
+                        })
+                        .catch((err) => {
+                          setFeedback({ tone: 'error', text: err?.code === 'unsupported-format' ? t('trustUnsupported') : t('trustFailed') })
+                        })
+                        .finally(() => setSaving(false))
+                    },
+                  }, t('trustOneClickAdd')),
+                  h(CopyButton, { value: custom.authority, t })))),
+            DESKTOP && h(TunnelSubsection, { tunnel: state?.tunnel, onStateChange, t }),
+            h('div', { className: 'beside-card-pad beside-divider', style: { display: 'flex', flexDirection: 'column', gap: '6px' } },
               h('div', { className: 'beside-field-label' },
                 h('span', null, t('localTargetLabel')),
                 state?.localTargetFixed && h('span', { className: 'beside-badge', 'data-tone': 'accent' }, t('localTargetFixed'))),
@@ -1935,84 +2077,39 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'beside-link-box' },
                   h('span', { className: 'beside-addr', dir: 'ltr' }, localTarget)),
                 h(CopyButton, { value: localTarget, t })),
-              h('p', { className: 'beside-caption' }, t('localTargetHint')))),
-          h('form', { className: 'beside-form beside-divider', onSubmit: onFormSubmit },
-            h('label', { className: 'beside-field-label', htmlFor: 'beside-remote-url' }, t('remoteInputLabel')),
-            h('div', { className: 'beside-input-row' },
-              h('input', {
-                id: 'beside-remote-url',
-                className: 'beside-input',
-                type: 'url',
-                dir: 'ltr',
-                inputMode: 'url',
-                autoComplete: 'off',
-                autoCapitalize: 'none',
-                spellCheck: false,
-                placeholder: t('remotePlaceholder'),
-                value: draft,
-                disabled: saving,
-                onChange: (event) => setDraft(event.target.value),
-              }),
-              h(ControlButton, { type: 'submit', variant: 'primary', disabled: saving },
-                saving ? t('remoteSaving') : t('remoteSave')),
-              custom && h(ControlButton, {
-                variant: 'ghost',
-                disabled: saving,
-                onClick: () => void submit(''),
-              }, t('remoteClear'))),
-            custom?.source === 'config' && h('p', { className: 'beside-caption' }, t('remoteFromConfig')),
-            feedback && h('p', {
-              className: feedback.tone === 'error' ? 'beside-error' : 'beside-caption',
-              role: feedback.tone === 'error' ? 'alert' : 'status',
-            }, feedback.text)),
-          custom && !custom.trusted && h('div', { className: 'beside-caution', style: { marginBottom: '14px' }, role: 'note' },
-            h(CautionIcon, { className: 'beside-caution-icon' }),
-            h('div', { className: 'beside-caution-body' },
-              h('span', null, t('remoteUntrustedHint').replace('{authority}', custom.authority)),
-              h('div', { className: 'beside-caution-row' },
-                h('code', { className: 'beside-inline-code', dir: 'ltr' }, custom.authority),
-                DESKTOP && state?.patchConfig?.available && state?.patchConfig?.supported && !(state.patchConfig.configuredHosts ?? []).includes(custom.authority.toLowerCase()) && h(ControlButton, {
-                  variant: 'primary',
-                  disabled: saving,
-                  onClick: () => {
-                    setSaving(true)
-                    setFeedback(null)
-                    void mutateTrustedHosts({ action: 'add', host: custom.authority })
-                      .then((snap) => {
-                        onStateChange(snap)
-                        setFeedback({ tone: 'ok', text: t('trustAddedNotice') })
-                      })
-                      .catch((err) => {
-                        setFeedback({ tone: 'error', text: err?.code === 'unsupported-format' ? t('trustUnsupported') : t('trustFailed') })
-                      })
-                      .finally(() => setSaving(false))
-                  },
-                }, t('trustOneClickAdd')),
-                h(CopyButton, { value: custom.authority, t })))),
-          DESKTOP && h(TunnelSubsection, { tunnel: state?.tunnel, onStateChange, t }),
-          h('details', { className: 'beside-disclosure' },
-            h('summary', null, t('remoteGuideToggle'), h(ChevronsIcon, { size: 12 })),
-            h('ol', { className: 'beside-guide-list' },
-              h('li', null, t('remoteGuideCf').replace('{target}', localTarget)),
-              h('li', null, t('remoteGuideTailscale').replace('{target}', localTarget))))))
+              h('p', { className: 'beside-caption' }, t('localTargetHint'))),
+            h('details', { className: 'beside-disclosure' },
+              h('summary', null, t('remoteGuideToggle'), h(ChevronsIcon, { size: 12 })),
+              h('ol', { className: 'beside-guide-list' },
+                h('li', null, t('remoteGuideCf').replace('{target}', localTarget)),
+                h('li', null, t('remoteGuideTailscale').replace('{target}', localTarget)))))))
     }
 
-    function StepsGroup({ t, canReview }) {
+    function StepsGroup({ t, canReview, collapsible = false }) {
       const items = [
         t('pairingPhone'),
         t(canReview ? 'pairingDesktop' : 'pairingBrowser'),
         t('pairingHome'),
       ]
+      const content = h(React.Fragment, null,
+        h('ol', { className: 'beside-steps' },
+          items.map((text, index) => h('li', { key: index, className: 'beside-step' },
+            h('span', { className: 'beside-step-num', 'aria-hidden': true }, String(index + 1)),
+            h('span', null, text)))),
+        h('div', { className: 'beside-footnotes' },
+          h('p', { className: 'beside-caption' }, t('stableNote')),
+          h('p', { className: 'beside-caption' }, t('securityNote'))))
+
+      if (collapsible) {
+        return h('section', { className: 'beside-section' },
+          h('div', { className: 'beside-card' },
+            h('details', { className: 'beside-disclosure', style: { borderTop: 0 } },
+              h('summary', null, t('pairingTitle'), h(ChevronsIcon, { size: 12 })),
+              content)))
+      }
       return h('section', { className: 'beside-section' },
         h('div', { className: 'beside-section-head' }, h('h2', null, t('pairingTitle'))),
-        h('div', { className: 'beside-card' },
-          h('ol', { className: 'beside-steps' },
-            items.map((text, index) => h('li', { key: index, className: 'beside-step' },
-              h('span', { className: 'beside-step-num', 'aria-hidden': true }, String(index + 1)),
-              h('span', null, text)))),
-          h('div', { className: 'beside-footnotes' },
-            h('p', { className: 'beside-caption' }, t('stableNote')),
-            h('p', { className: 'beside-caption' }, t('securityNote')))))
+        h('div', { className: 'beside-card' }, content))
     }
 
     function BesidePanel(props) {
@@ -2029,7 +2126,6 @@ window.__ModuleLoader__.load({
         const request = new AbortController()
         activeRead.current = request
         setBusy(true)
-        setState(null)
         setError(null)
         try {
           const snapshot = await readState(request.signal)
@@ -2060,10 +2156,10 @@ window.__ModuleLoader__.load({
       }, h(RefreshIcon), t('refresh'))
 
       let addressContent
-      if (busy) {
+      if (busy && state === null) {
         addressContent = h('div', { className: 'beside-card beside-card-pad' },
           h('p', { className: 'beside-muted', role: 'status' }, t('loading')))
-      } else if (error) {
+      } else if (error && state === null) {
         addressContent = h('div', { className: 'beside-card beside-row' },
           h('p', { className: 'beside-error', role: 'alert' }, t('readFailed')),
           h('div', { className: 'beside-row-actions' }, h(ControlButton, { onClick: load }, t('retry'))))
@@ -2083,6 +2179,8 @@ window.__ModuleLoader__.load({
         setState((prev) => prev ? { ...prev, pairedDevices: devices } : prev)
       }, [])
 
+      const hasPairedDevices = Boolean(state?.pairedDevices?.length > 0)
+
       const body = h('div', { className: 'beside-stack' },
         embedded && h('div', { className: 'beside-section-head' },
           h('h2', null, t('addressesTitle')),
@@ -2090,10 +2188,10 @@ window.__ModuleLoader__.load({
         !DESKTOP && h(ServerSwitch, { t }),
         addressContent,
         DESKTOP && props.approval ? h(props.approval, { remoteConnection, t, onApproved: handleApproved }) : null,
-        DESKTOP && !busy && !error && state && h(PairedDevicesSection, { devices: state.pairedDevices, onDevicesChange: handlePairedChange, t }),
-        !busy && !error && state && h(CustomAddressSection, { state, onStateChange: setState, t }),
-        DESKTOP && !busy && !error && state && h(TrustedHostsSection, { state, onStateChange: setState, t }),
-        h(StepsGroup, { t, canReview: DESKTOP && Boolean(remoteConnection) }))
+        DESKTOP && state && h(PairedDevicesSection, { devices: state.pairedDevices, onDevicesChange: handlePairedChange, t }),
+        DESKTOP && state && h(CustomAddressSection, { state, onStateChange: setState, t }),
+        DESKTOP && state && h(TrustedHostsSection, { state, onStateChange: setState, t }),
+        h(StepsGroup, { t, canReview: DESKTOP && Boolean(remoteConnection), collapsible: hasPairedDevices }))
 
       if (embedded) {
         return h('div', { className: 'beside beside-embedded' }, h('style', null, styles), body)
