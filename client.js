@@ -123,22 +123,24 @@ window.__ModuleLoader__.load({
       pairedNote: 'DSH uses stateless 30-day session cookies without per-device server revocation. Removing an entry clears this list only; to sign out a phone early, clear its site data.',
       trustAutoSetup: 'One-click setup',
       trustAutoSetupBusy: 'Writing…',
-      trustOneClickAdd: 'Add to trustedHosts',
-      trustSectionTitle: 'Trusted hosts config',
-      trustSectionHint: 'Updates only entries added by this plugin inside cordis.patch.yml; pre-existing DSH settings and hosts are never modified or deleted.',
+      trustOneClickAdd: 'Add',
+      trustSectionTitle: 'Allowed access hosts',
+      trustSectionHint: 'Manually configured entries stay protected. Entries added by this plugin can be cleaned up with one click anytime.',
       trustActive: 'Active',
       trustPendingRestart: 'Restart to apply',
-      trustManagedBadge: 'Added by plugin',
-      trustExistingBadge: 'Pre-existing',
+      trustManagedBadge: 'Plugin managed',
+      trustExistingBadge: 'Manual config',
       trustRestartBanner: 'Configuration updated. Restart DeepSeek Harness once to apply changes.',
       trustAddedNotice: 'Added to trustedHosts. Restart DeepSeek Harness once to activate QR pairing.',
-      trustRemovedNotice: 'Removed plugin entry from trustedHosts. Restart DeepSeek Harness once to apply.',
-      trustClearedNotice: 'Cleaned up all entries added by this plugin (pre-existing DSH config preserved). Restart DeepSeek Harness once to apply.',
+      trustRemovedNotice: 'Removed plugin entry. Restart DeepSeek Harness once to apply.',
+      trustClearedNotice: 'Cleaned up all entries added by this plugin (manual config preserved). Restart DeepSeek Harness once to apply.',
       trustClearAll: 'Clean up plugin config',
       trustConfirmClear: 'Confirm cleanup',
       trustCancel: 'Cancel',
       trustRemove: 'Remove',
-      trustCandidatesSubhead: 'Available local hosts not yet in trustedHosts',
+      trustCandidatesToggle: 'Other LAN IP addresses (only if .local cannot connect)',
+      trustCandidateStableDesc: 'Stable .local address (recommended)',
+      trustCandidateIpDesc: 'Current LAN IP (may change when switching Wi-Fi)',
       trustEmptyAfterClear: 'All entries added by this plugin have been removed cleanly. Restart DeepSeek Harness to apply.',
       trustFailed: 'Could not update cordis.patch.yml. You can still copy the snippet manually.',
       trustUnsupported: 'Existing trustedHosts uses a custom JS expression. Please edit cordis.patch.yml manually.',
@@ -251,22 +253,24 @@ window.__ModuleLoader__.load({
       pairedNote: 'DSH 底层使用 30 天无状态签名 Cookie，不支持服务端单设备撤销。移除仅清理此处展示记录；如需提前让某台手机退出，请在该手机浏览器清除站点数据。',
       trustAutoSetup: '一键补齐配置',
       trustAutoSetupBusy: '正在写入…',
-      trustOneClickAdd: '一键加入',
-      trustSectionTitle: '信任主机配置（trustedHosts）',
-      trustSectionHint: '仅管理本插件写入的 trustedHosts 条目，绝不修改或删除 DSH 及你原有的其他配置（首次修改前自动备份）。',
+      trustOneClickAdd: '加入',
+      trustSectionTitle: '允许访问的地址',
+      trustSectionHint: '手动配置项受保护不会被改动；通过本插件一键添加的条目支持随时一键清理还原。',
       trustActive: '已生效',
       trustPendingRestart: '重启后生效',
-      trustManagedBadge: '本插件写入',
-      trustExistingBadge: '原有配置',
+      trustManagedBadge: '插件托管',
+      trustExistingBadge: '手动配置',
       trustRestartBanner: '配置已写入，请重启一次 DeepSeek Harness 使其生效。',
-      trustAddedNotice: '已写入 trustedHosts，请重启一次 DeepSeek Harness 后即可扫码配对。',
-      trustRemovedNotice: '已移除本插件写入的条目，重启 DeepSeek Harness 后生效。',
-      trustClearedNotice: '已清理本插件写入的全部配置（原有 DSH 配置未受影响），重启 DeepSeek Harness 后生效。',
-      trustClearAll: '一键清理本插件配置',
+      trustAddedNotice: '已写入配置，请重启一次 DeepSeek Harness 使其生效。',
+      trustRemovedNotice: '已移除插件托管条目，重启 DeepSeek Harness 后生效。',
+      trustClearedNotice: '已清理本插件写入的全部配置（原有手动配置不受影响），重启 DeepSeek Harness 后生效。',
+      trustClearAll: '一键清理插件配置',
       trustConfirmClear: '确认清理',
       trustCancel: '取消',
       trustRemove: '移除',
-      trustCandidatesSubhead: '可一键补齐的本机候选地址',
+      trustCandidatesToggle: '其他局域网 IP（仅当 .local 无法访问时需要）',
+      trustCandidateStableDesc: '固定 .local 地址（推荐）',
+      trustCandidateIpDesc: '当前局域网 IP（更换 Wi-Fi 可能变动）',
       trustEmptyAfterClear: '本插件写入的配置已全部清理还原，重启 DeepSeek Harness 后生效。',
       trustFailed: '写入 cordis.patch.yml 失败，可改用上方复制片段手动配置。',
       trustUnsupported: '检测到现有 trustedHosts 为自定义 JS 表达式，为避免破坏原配置请手动编辑 cordis.patch.yml。',
@@ -1512,14 +1516,19 @@ window.__ModuleLoader__.load({
       const configuredSet = new Set(entries.map(item => item.authority.toLowerCase()))
       const extraCandidates = (Array.isArray(state?.pendingTrust) ? state.pendingTrust : [])
         .filter((entry) => !/^198\.1[89]\./.test(String(entry?.host ?? '')))
-        .map((entry) => ({ authority: `${entry.host}:${state.port}`, iface: entry.interface }))
+        .map((entry) => ({
+          authority: `${entry.host}:${state.port}`,
+          stable: Boolean(entry.stable),
+        }))
         .filter((item) => !configuredSet.has(item.authority.toLowerCase()))
+      const stableCandidates = extraCandidates.filter(item => item.stable)
+      const ipCandidates = extraCandidates.filter(item => !item.stable)
       const managedCount = entries.filter(item => item.managed).length
       const [busy, setBusy] = React.useState(null)
       const [confirmClear, setConfirmClear] = React.useState(false)
       const [notice, setNotice] = React.useState(null)
 
-      if (!DESKTOP || !cfg?.available || (!entries.length && !cfg.needsRestart && !extraCandidates.length)) return null
+      if (!DESKTOP || !cfg?.available || (!entries.length && !cfg.needsRestart)) return null
 
       const run = async (payload, okKey, key) => {
         if (busy) return
@@ -1582,15 +1591,23 @@ window.__ModuleLoader__.load({
                   disabled: busy !== null,
                   onClick: () => void run({ action: 'remove', host: item.authority }, 'trustRemovedNotice', item.authority),
                 }, t('trustRemove'))))),
-          cfg.supported && extraCandidates.length > 0 && h('div', { className: 'beside-divider' },
-            h('div', { className: 'beside-subhead' }, t('trustCandidatesSubhead')),
-            extraCandidates.map((item) => h('div', { key: item.authority, className: 'beside-row' },
+          cfg.supported && stableCandidates.map((item) => h('div', { key: item.authority, className: 'beside-row beside-divider' },
+            h('div', { className: 'beside-row-main' },
+              h('span', { className: 'beside-addr', dir: 'ltr' }, item.authority),
+              h('p', { className: 'beside-caption' }, t('trustCandidateStableDesc'))),
+            h('div', { className: 'beside-row-actions' },
+              h(ControlButton, {
+                disabled: busy !== null,
+                onClick: () => void run({ action: 'add', host: item.authority }, 'trustAddedNotice', `add:${item.authority}`),
+              }, busy === `add:${item.authority}` ? t('trustAutoSetupBusy') : t('trustOneClickAdd'))))),
+          cfg.supported && ipCandidates.length > 0 && h('details', { className: 'beside-disclosure' },
+            h('summary', null, t('trustCandidatesToggle'), h(ChevronsIcon, { size: 12 })),
+            ipCandidates.map((item) => h('div', { key: item.authority, className: 'beside-row' },
               h('div', { className: 'beside-row-main' },
                 h('span', { className: 'beside-addr', dir: 'ltr' }, item.authority),
-                h('p', { className: 'beside-caption' }, item.iface)),
+                h('p', { className: 'beside-caption' }, t('trustCandidateIpDesc'))),
               h('div', { className: 'beside-row-actions' },
                 h(ControlButton, {
-                  variant: 'primary',
                   disabled: busy !== null,
                   onClick: () => void run({ action: 'add', host: item.authority }, 'trustAddedNotice', `add:${item.authority}`),
                 }, busy === `add:${item.authority}` ? t('trustAutoSetupBusy') : t('trustOneClickAdd')))))),
@@ -1601,7 +1618,7 @@ window.__ModuleLoader__.load({
             }, notice.text)),
           h('div', { className: 'beside-card-pad beside-divider' },
             h('p', { className: 'beside-caption' }, t('trustSectionHint')),
-            cfg.patchPath && h('p', { className: 'beside-caption', style: { marginTop: '4px' } },
+            !cfg.supported && cfg.patchPath && h('p', { className: 'beside-caption', style: { marginTop: '4px' } },
               h('code', { dir: 'ltr' }, cfg.patchPath)))))
     }
 
