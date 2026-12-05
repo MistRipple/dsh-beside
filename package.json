@@ -1,10 +1,18 @@
 {
-  "name": "@local/dsh-beside",
+  "name": "dsh-beside",
   "version": "1.0.0",
-  "private": true,
   "type": "module",
   "description": "Use this DSH instance from your phone: one stable address, device pairing, and the same live sessions as the desktop.",
   "license": "MIT",
+  "author": "MistRipple",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MistRipple/dsh-beside.git"
+  },
+  "homepage": "https://github.com/MistRipple/dsh-beside#readme",
+  "bugs": {
+    "url": "https://github.com/MistRipple/dsh-beside/issues"
+  },
   "scripts": {
     "test": "node --test"
   },
@@ -14,10 +22,14 @@
     "deepseek-harness",
     "mobile",
     "phone",
-    "pairing"
+    "pairing",
+    "pwa"
   ],
   "engines": {
     "dsh": ">=0.2.3-alpha.2 <0.3.0-0"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "exports": {
     ".": "./index.js",
