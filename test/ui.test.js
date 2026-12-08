@@ -7,11 +7,11 @@ import vm from 'node:vm'
 const client = await readFile(new URL('../client.js', import.meta.url), 'utf8')
 const createElement = (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat() })
 
-function registerClient(context, react = {}) {
+function registerClient(context, react = {}, effects = []) {
   let entry
   vm.runInNewContext(client, {
     ...context,
-    window: { __ModuleLoader__: { load(value) { entry = value } } },
+    window: { ...context.window, __ModuleLoader__: { load(value) { entry = value } } },
   })
   const registered = new Map()
   const plugin = entry.factory(id => {
@@ -19,7 +19,7 @@ function registerClient(context, react = {}) {
     return react
   })
   plugin.apply({
-    effect: acquire => acquire(),
+    effect: acquire => effects.push(acquire()),
     locale: { register() {}, bind: () => key => key },
     slots: {
       inject: (_name, register) => register(),
@@ -35,6 +35,57 @@ test('standalone main panel and embedded plugin config receive matching embedded
   assert.equal(registered.get('main').options.inject().embedded, false)
   assert.equal(registered.get('plugins.bundle.config').options.inject().embedded, true)
   assert.equal(registered.has('shell.overlay'), false)
+})
+
+test('iPhone back-edge protection yields to controls, horizontal scrollers and zoom, then disposes', () => {
+  const effects = []
+  const viewport = { scale: 1 }
+  const root = { clientWidth: 390, direction: 'ltr' }
+  const styles = new Set()
+  let onStart
+  const document = {
+    documentElement: root,
+    createElement: () => ({ remove() { styles.delete(this) } }),
+    head: { appendChild: style => styles.add(style) },
+    addEventListener(type, fn, options) {
+      assert.equal(type, 'touchstart')
+      assert.equal(options.passive, false)
+      assert.equal(options.capture, true)
+      onStart = fn
+    },
+    removeEventListener(type, fn, capture) {
+      assert.equal(type, 'touchstart')
+      assert.equal(fn, onStart)
+      assert.equal(capture, true)
+      onStart = undefined
+    },
+  }
+  registerClient({ document, navigator: { userAgent: 'iPhone' }, getComputedStyle: node => node,
+    window: { matchMedia: () => ({ matches: true }), visualViewport: viewport },
+  }, {}, effects)
+  const content = { nodeType: 1, matches: () => false }
+  function blocked(clientX, { path = [content], count = 1, cancelable = true } = {}) {
+    let prevented = false
+    onStart({ cancelable, touches: Array(count).fill({ clientX }), composedPath: () => [...path, root],
+      preventDefault() { prevented = true } })
+    return prevented
+  }
+  assert.equal(blocked(8), true)
+  assert.equal(blocked(100), false)
+  assert.equal(blocked(389), false)
+  assert.equal(blocked(8, { count: 2 }), false)
+  assert.equal(blocked(8, { cancelable: false }), false)
+  assert.equal(blocked(8, { path: [content, { ...content, matches: selector => selector.includes('button') }] }), false)
+  assert.equal(blocked(8, { path: [content, { ...content, clientWidth: 200, scrollWidth: 500, overflowX: 'auto' }] }), false)
+  viewport.scale = 2
+  assert.equal(blocked(8), false)
+  viewport.scale = 1
+  root.direction = 'rtl'
+  assert.equal(blocked(8), false)
+  assert.equal(blocked(389), true)
+  effects.filter(dispose => typeof dispose === 'function').forEach(dispose => dispose())
+  assert.equal(onStart, undefined)
+  assert.equal(styles.size, 0)
 })
 
 function mountCheckin(baseURI, context) {

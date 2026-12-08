@@ -937,6 +937,40 @@ window.__ModuleLoader__.load({
       }
     }
 
+    function installMobileBackSwipeGuard() {
+      const style = document.createElement('style')
+      style.textContent = `
+        :root { overscroll-behavior-x: contain; }
+        [data-conversation-scroll]:has([data-chat-flow]), div:has(> [data-chat-flow]) { touch-action: pan-y pinch-zoom; }
+      `
+      document.head.appendChild(style)
+
+      // Some iOS versions let content cancel a navigation swipe only at touchstart.
+      const isIOS = /iP(ad|hone|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+      const onEdgeStart = event => {
+        if (!event.cancelable || event.defaultPrevented || event.touches.length !== 1 || window.visualViewport?.scale > 1) return
+        const x = event.touches[0].clientX
+        const width = document.documentElement.clientWidth
+        if (x > 20 && x < width - 20) return
+        const rtl = getComputedStyle(document.documentElement).direction === 'rtl'
+        if ((rtl ? width - x : x) > 20) return
+
+        // Preserve controls (including their children) and nested horizontal scrollers.
+        for (const node of event.composedPath()) {
+          if (node === document.documentElement) break
+          if (node.nodeType !== 1) continue
+          if (node.isContentEditable || node.matches('a[href], button, input, textarea, select, label, summary, video[controls], [role="button"], [role="link"], [role="slider"]')) return
+          if (node.scrollWidth > node.clientWidth && /^(auto|scroll|overlay)$/.test(getComputedStyle(node).overflowX)) return
+        }
+        event.preventDefault()
+      }
+      if (isIOS) document.addEventListener('touchstart', onEdgeStart, { capture: true, passive: false })
+      return () => {
+        if (isIOS) document.removeEventListener('touchstart', onEdgeStart, true)
+        style.remove()
+      }
+    }
+
     function DeviceCheckin() {
       React.useEffect(() => {
         const lifetime = new AbortController()
@@ -1909,6 +1943,9 @@ window.__ModuleLoader__.load({
         })
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_ID, locale: 'dsh-beside', inject: panelProps(false) }, BesidePanel))
         if (!DESKTOP) {
+          if (window.matchMedia?.('(pointer: coarse)').matches) {
+            ctx.effect(installMobileBackSwipeGuard, 'beside: mobile back swipe')
+          }
           ctx.slots.inject('shell.overlay', () => ctx.slots.register({
             name: 'shell.overlay', id: 'beside-device-checkin',
           }, DeviceCheckin))
