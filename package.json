@@ -1,6 +1,6 @@
 {
   "name": "dsh-beside",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "type": "module",
   "description": "Open your desktop DSH sessions from your phone using a stable address and DSH’s native browser sign-in.",
   "license": "MIT",
