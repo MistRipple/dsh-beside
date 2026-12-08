@@ -13,7 +13,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import { dshRemoteCookieNames } from './proxy.js'
 
 const MAX_DEVICES = 64
 const ACTIVE_WINDOW_MS = 5 * 60 * 1000
@@ -33,6 +32,19 @@ function decodeBase64Url(value) {
   } catch {
     return null
   }
+}
+
+/** DSH names its Remote login cookies using the hash of the browser's origin. */
+export function dshRemoteCookieNames(hostHeader, serverProtocol = 'http:') {
+  if (!hostHeader || typeof hostHeader !== 'string') return []
+  const names = new Set()
+  for (const proto of new Set([serverProtocol, 'http:', 'https:'])) {
+    try {
+      const origin = new URL(`${proto}//${hostHeader}`).origin
+      names.add(`dsh-remote-${createHash('sha256').update(origin).digest('base64url')}`)
+    } catch { /* Ignore malformed host. */ }
+  }
+  return [...names]
 }
 
 function findCookieValue(cookieHeader, names) {

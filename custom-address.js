@@ -4,7 +4,6 @@
  */
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import { classifyProbeResponse } from './switcher.js'
 
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
 
@@ -17,7 +16,7 @@ export function normalizeCustomAddress(input) {
   if (input === null || input === undefined) return null
   const raw = String(input).trim()
   if (raw === '') return null
-  if (!/^https?:\/\//i.test(raw) || /[?#\\\s]/u.test(raw)) {
+  if (!/^https?:\/\//i.test(raw) || /[\\\s]/u.test(raw)) {
     throw new Error('beside: custom address must be a clean HTTP(S) URL')
   }
   let url
@@ -32,6 +31,10 @@ export function normalizeCustomAddress(input) {
   if (!url.hostname || url.hostname === '0.0.0.0' || url.hostname === '[::]') {
     throw new Error('beside: custom address must name a reachable host')
   }
+  if (/\/beside\/s\/s-[0-9a-f]{10}(?:\/|$)/.test(url.pathname)) {
+    throw Object.assign(new Error('beside: this server shortcut has been retired'), { code: 'retired-server-address' })
+  }
+  if (/[?#]/.test(raw)) throw new Error('beside: custom address must be a clean HTTP(S) URL')
   const basePath = url.pathname
     .replace(/\/+$/, '')
     .replace(/\/beside(?:\/(?:servers|arrive))?$/i, '')
@@ -47,6 +50,46 @@ export function normalizeCustomAddress(input) {
     hostname: url.hostname,
     port,
   }
+}
+
+async function readProbePreview(body) {
+  if (!body) return ''
+  const reader = body.getReader()
+  const decoder = new TextDecoder()
+  let remaining = 64 * 1024
+  let text = ''
+  try {
+    while (remaining > 0) {
+      const { value, done } = await reader.read()
+      if (done) break
+      const chunk = value.subarray(0, remaining)
+      remaining -= chunk.byteLength
+      text += decoder.decode(chunk, { stream: true })
+    }
+    return text + decoder.decode()
+  } finally {
+    void reader.cancel().catch(() => {})
+    reader.releaseLock()
+  }
+}
+
+async function classifyProbeResponse(response) {
+  const { status } = response
+  const type = response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase()
+  if (type === 'text/html' && (status === 200 || status === 401)) {
+    const page = await readProbePreview(response.body)
+    if (/<dsh-device-pairing(?=[\s/>])/i.test(page)) return 'dsh'
+    if (status === 200 && (/\b(?:window|globalThis)\.__DSH_BOOT(?:_READY)?__\s*(?:\?\?)?=/.test(page) ||
+        /\bglobalThis\[(["'])__DSH_BOOT__\1\]\s*=/.test(page))) return 'dsh'
+  } else if (status === 401 && type === 'text/plain') {
+    const challenge = (await readProbePreview(response.body)).trim()
+    if (challenge === 'dsh web authentication required; reopen the URL printed by dsh web.') return 'launch-link'
+  } else if (status === 530) {
+    if (/\b(?:error\s+code\s*:?\s*|error\s+)1033\b/i.test(await readProbePreview(response.body))) return 'tunnel-down'
+  } else {
+    void response.body?.cancel().catch(() => {})
+  }
+  return response.ok ? 'other-page' : 'http-error'
 }
 
 function redirectTarget(response, url) {

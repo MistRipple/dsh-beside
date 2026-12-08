@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "移动端",
-    "description": "用手机打开固定的局域网地址，登录本机 DSH 会话，并在保存的服务器之间切换。",
+    "description": "在同一 Wi-Fi 下，用手机扫码配对这台电脑的 DSH，以后点同一个书签即可回到会话。",
     "detail": "docs/DETAIL.zh.md"
   }
 }

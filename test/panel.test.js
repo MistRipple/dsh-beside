@@ -40,7 +40,7 @@ function mount(state, { desktop = true, language = 'en', respond } = {}) {
     slots: { inject: (_name, fn) => fn(), register(options, component) { if (options.name === 'main') panel = { options, component } } },
   })
   function render() {
-    const text = [], images = [], buttons = [], inputs = [], forms = []
+    const text = [], images = [], buttons = [], inputs = [], forms = [], links = []
     function walk(node, path) {
       if (typeof node === 'string') { text.push(node); return }
       if (!node || typeof node !== 'object' || node.type === 'style') return
@@ -51,6 +51,7 @@ function mount(state, { desktop = true, language = 'en', respond } = {}) {
         walk(node.type({ ...node.props, children: node.children }), path + '/output')
         return
       }
+      if (node.type === 'a') links.push(node.props.href)
       if (node.type === 'img') images.push(node.props)
       if (node.type === 'input') inputs.push(node.props)
       if (node.type === 'form') forms.push(node.props)
@@ -58,7 +59,7 @@ function mount(state, { desktop = true, language = 'en', respond } = {}) {
       node.children.forEach((child, i) => walk(child, path + '/' + i))
     }
     walk(react.createElement(panel.component, panel.options.inject()), 'panel')
-    return { text: text.join('\n'), images, buttons, inputs, forms }
+    return { text: text.join('\n'), images, buttons, inputs, forms, links }
   }
   return { render, requests }
 }
@@ -71,6 +72,7 @@ test('Desktop and Web show their local and remote pairing codes', () => {
     const instance = mount(snapshot, { desktop })
     const local = instance.render()
     assert.match(local.text, /Request to pair/)
+    if (!desktop) assert.deepEqual(local.links, [], 'the phone panel stays on the current instance')
     assert.ok(local.text.includes('http://mac.local:3080/beside'))
     assert.equal(local.images[0].src, snapshot.joinCode)
     assert.match(local.images[0].alt, /Scan with your phone/)
@@ -89,6 +91,21 @@ test('trust setup withholds the pairing QR until the address is trusted', () => 
   const page = mount({ ...snapshot, joinCode: null, addresses: [], customAddress: { ...custom, trusted: false }, pendingTrust: [lan] }, { language: 'zh' }).render()
   assert.match(page.text, /trustedHosts/)
   assert.deepEqual(page.images, [])
+})
+
+test('a retired server bookmark prompts for the target computer’s direct address', async () => {
+  const shortcut = 'https://home.example/dsh/beside/s/s-0123456789/'
+  const instance = mount({ port: 3080 }, {
+    respond(_url, { body }) {
+      assert.equal(JSON.parse(body).url, shortcut)
+      return { ok: false, status: 400, json: async () => ({ error: 'retired-server-address' }) }
+    },
+  })
+  instance.render().buttons.find(button => button.label === 'Configure').onClick()
+  instance.render().inputs.find(input => input.id === 'beside-remote-url').onChange({ target: { value: shortcut } })
+  instance.render().forms.find(form => form.className.includes('beside-form')).onSubmit({ preventDefault() {} })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.match(instance.render().text, /Enter the DSH address of the computer you want to reach/)
 })
 
 test('a remote target can require its own startup link', async () => {

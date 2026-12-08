@@ -2,5 +2,5 @@ url: https://github.com/MistRipple/dsh-beside
 name: MistRipple/dsh-beside
 category: interface
 description:
-  en: Use this DSH instance from your phone on one stable address, pair natively with a QR code, and switch between several DSH servers in one tab.
-  zh: 以固定局域网地址在手机浏览器中使用本机 DSH 会话，扫码原生配对，并在单一标签页中切换多台 DSH 服务器。
+  en: Scan a local QR code to pair your phone with DSH, then use the same bookmark to return to your sessions.
+  zh: 在同一 Wi-Fi 下，用手机扫码配对这台电脑的 DSH，以后点同一个书签即可回到会话。

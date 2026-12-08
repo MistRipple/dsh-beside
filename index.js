@@ -23,19 +23,16 @@
 import { createServer, createConnection, isIPv4 } from 'node:net'
 import { networkInterfaces, hostname } from 'node:os'
 import { lookup } from 'node:dns/promises'
-import { readFile } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { createJoinCode } from './join-code.js'
 import { isTrustedAddress } from './trust.js'
 import { normalizeCustomAddress, loadCustomAddress, saveCustomAddress, probeCustomAddress } from './custom-address.js'
-import { parsePeerTarget, resolvePeerTransport, proxyHttp, proxyUpgrade, loadPeers, savePeers } from './proxy.js'
 import { createPairedDeviceStore } from './paired-devices.js'
 import { createPatchConfigManager, isLocalDesktopRequest } from './patch-config.js'
 
 const run = promisify(execFile)
-const JSQR_URL = new URL('./vendor/jsQR.js', import.meta.url)
 
 /** How often interface addresses are re-read to follow a DHCP change. */
 const ADDRESS_POLL_MS = 15 * 1000
@@ -299,27 +296,6 @@ export function createBridge(ctx, config, network = { interfaces: lanAddresses, 
   return { service, state, dispose }
 }
 
-const pageHeaders = {
-  'Cache-Control': 'no-store',
-  'Referrer-Policy': 'no-referrer',
-  'X-Content-Type-Options': 'nosniff',
-  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-}
-const arrivalPage = '<!doctype html><meta charset="utf-8"><title>DSH</title><script type="module" src="./switcher.js"></script>'
-
-/** A public navigation document, identical for every visitor and independent of DSH authentication. */
-export function serveArrival(authorities) {
-  return async (req, res, next) => {
-    const { headers } = req
-    if (req.method !== 'GET' || req.url !== '/beside/arrive' || headers.origin != null ||
-        headers['sec-fetch-mode'] !== 'navigate' || headers['sec-fetch-dest'] !== 'document' ||
-        headers['sec-fetch-site'] !== 'cross-site' || typeof headers.host !== 'string' ||
-        !authorities().includes(headers.host.toLowerCase())) return next()
-    res.writeHead(200, { ...pageHeaders, 'Content-Type': 'text/html; charset=utf-8' })
-    res.end(arrivalPage)
-  }
-}
-
 async function readJsonBody(req, maxBytes) {
   const chunks = []
   let total = 0
@@ -361,146 +337,11 @@ export function apply(ctx, config = {}) {
 
   const { profilePatchPath, dataDir } = profilePaths(ctx, config)
   const storagePath = dataDir ? join(dataDir, 'custom-address.json') : null
-  const peersStoragePath = dataDir ? join(dataDir, 'peers.json') : null
   const pairedStoragePath = dataDir ? join(dataDir, 'paired-devices.json') : null
   const pairedDevices = createPairedDeviceStore({ storagePath: pairedStoragePath })
   const patchConfigManager = createPatchConfigManager({ patchPath: profilePatchPath, dataDir })
 
-  // Same-origin peer proxy registry: mounts `/beside/s/<id>` + `/beside/s/<id>/api/remote.mux`
-  // so multi-server switching inside an iOS Home Screen PWA never crosses origins.
   const endpointProto = new URL(webServer.getOrigin()).protocol
-  let peersLoad
-  let peerWrites = Promise.resolve()
-  let peersDisposed = false
-  let peers = new Map() // Last committed directory, shared by GET and both proxy handlers.
-  const peerRoutes = new Map() // Includes inactive routes reserved by the current write.
-
-  function peerRecord(rawRoot, rawLabel) {
-    const target = parsePeerTarget(rawRoot)
-    const label = typeof rawLabel === 'string' && rawLabel.trim()
-      ? rawLabel.trim().slice(0, 80)
-      : target.authority
-    return { ...target, label }
-  }
-
-  function mountPeer(target) {
-    if (peerRoutes.has(target.id)) return
-    const prefix = `/beside/s/${target.id}`
-    let selectedTransport
-    const upstream = () => (selectedTransport ??= resolvePeerTransport(target))
-    const releaseHttp = webServer.register({
-      kind: 'prefix',
-      path: prefix,
-      auth: 'required',
-      handler: async (req, res) => {
-        if (!peers.has(target.id)) return sendJson(res, 404, { error: 'peer-not-found' })
-        const peer = await upstream()
-        if (!res.destroyed) await proxyHttp(req, res, peer, prefix, endpointProto)
-      },
-    })
-    let releaseUpgrade
-    const dispose = () => {
-      try { releaseHttp?.() } catch { /* Already disposed. */ }
-      try { releaseUpgrade?.() } catch { /* Already disposed. */ }
-    }
-    peerRoutes.set(target.id, dispose)
-    try {
-      releaseUpgrade = webServer.registerUpgrade({
-        path: `${prefix}/api/remote.mux`,
-        auth: 'required',
-        handler: async (req, socket, head) => {
-          if (!peers.has(target.id)) return socket.destroy()
-          const peer = await upstream()
-          if (!socket.destroyed) proxyUpgrade(req, socket, head, peer, prefix, endpointProto)
-        },
-      })
-    } catch (error) {
-      dispose()
-      peerRoutes.delete(target.id)
-      throw error
-    }
-  }
-
-  function releaseUnusedPeerRoutes() {
-    for (const [id, dispose] of peerRoutes) {
-      if (!peers.has(id)) {
-        dispose()
-        peerRoutes.delete(id)
-      }
-    }
-  }
-
-  function serializedPeers() {
-    return [...peers.values()].map(({ id, root, label }) => ({
-      id,
-      root,
-      label,
-      proxyPath: `/beside/s/${id}/`,
-    }))
-  }
-
-  function ensurePeersLoaded() {
-    return peersLoad ??= loadPeers(peersStoragePath).then(stored => {
-      if (peersDisposed) return
-      for (const row of stored) {
-        try {
-          const entry = peerRecord(row.root, row.label)
-          mountPeer(entry)
-          peers.set(entry.id, entry)
-        } catch (error) { ctx.logger?.warn?.(error) }
-      }
-    })
-  }
-
-  async function updatePeers(body, res) {
-    if (peersDisposed) return sendJson(res, 503, { error: 'peer-registry-unavailable' })
-    const next = new Map(peers)
-    function upsert(root, label) {
-      const entry = peerRecord(root, label)
-      next.set(entry.id, entry)
-    }
-    try {
-      if (body?.action === 'add') {
-        upsert(body.url, body.label)
-      } else if (body?.action === 'rename') {
-        const entry = peerRecord(body.root, body.label)
-        if (!next.has(entry.id)) return sendJson(res, 404, { error: 'peer-not-found' })
-        next.set(entry.id, entry)
-      } else if (body?.action === 'remove') {
-        const id = body.root ? parsePeerTarget(body.root).id : body.id
-        if (typeof id !== 'string' || !id) return sendJson(res, 400, { error: 'invalid-peer' })
-        next.delete(id)
-      } else if (body?.action === 'sync' && Array.isArray(body.peers)) {
-        for (const row of body.peers.slice(0, 32)) {
-          if (typeof row?.root !== 'string') continue
-          try { upsert(row.root, row.label) } catch { /* Ignore malformed entries from older clients. */ }
-        }
-      } else {
-        return sendJson(res, 400, { error: 'invalid-action' })
-      }
-    } catch (error) {
-      return sendJson(res, 400, { error: 'invalid-peer', detail: String(error?.message || error) })
-    }
-    try {
-      for (const entry of next.values()) mountPeer(entry)
-      await savePeers(peersStoragePath, [...next.values()])
-      if (peersDisposed) return sendJson(res, 503, { error: 'peer-registry-unavailable' })
-      peers = next
-    } catch (error) {
-      ctx.logger?.warn?.(error)
-      return sendJson(res, 500, { error: 'peer-update-failed' })
-    } finally {
-      releaseUnusedPeerRoutes()
-    }
-    sendJson(res, 200, { peers: serializedPeers() })
-  }
-
-  ctx.effect(() => () => {
-    peersDisposed = true
-    peers.clear()
-    releaseUnusedPeerRoutes()
-    return peerWrites
-  }, 'beside: peer proxies')
   let configCustom = null
   try {
     configCustom = normalizeCustomAddress(config.publicUrl)
@@ -576,51 +417,24 @@ export function apply(ctx, config = {}) {
     }
   }
 
-  function arrivalAuthorities(webApp) {
-    const state = bridge.state()
-    const local = state.addresses.map(entry => new URL(`${state.protocol}//${entry.host}:${state.port}`).host)
-    const custom = customAddressState()
-    const hosts = [...local, new URL(webServer.getOrigin()).host, new URL(webApp.getAdvertisedUrl()).host]
-    const trusted = hosts.filter(isAuthorityLiveTrusted)
-    if (custom?.trusted) trusted.push(custom.authority.toLowerCase())
-    return trusted
-  }
   ctx.effect(() => webServer.register(pairingEntry), 'beside: phone entry')
-  ctx.effect(() => webServer.register({
-    kind: 'exact', path: '/beside/arrive', auth: 'anonymous',
-    resource: async () => new Response(arrivalPage, { headers: { ...pageHeaders, 'Content-Type': 'text/html; charset=utf-8' } }),
-  }), 'beside: server navigation')
-  ctx.inject(['webApp', 'webServer'], scope => {
-    scope.on('webserver/request', serveArrival(() => arrivalAuthorities(scope.webApp)))
-  })
-  const switcherCsp = `${pageHeaders['Content-Security-Policy']}; connect-src 'self'; manifest-src 'self'`
-    .replace('img-src blob:', "img-src 'self' blob:")
-  for (const [path, file, type] of [
-    ['/beside/servers', 'switcher.html', 'text/html'],
-    ['/beside/switcher.js', 'switcher.js', 'text/javascript'],
-  ]) {
+  // Old list bookmarks stay on this instance, including under a reverse-proxy prefix.
+  for (const path of ['/beside/servers', '/beside/arrive']) {
     ctx.effect(() => webServer.register({
       kind: 'exact', path, auth: 'anonymous',
-      resource: async () => new Response(await readFile(new URL(file, import.meta.url)), {
-        headers: {
-          ...pageHeaders,
-          ...(file === 'switcher.html' ? { 'Content-Security-Policy': switcherCsp } : {}),
-          'Content-Type': type + '; charset=utf-8',
-        },
+      resource: async () => new Response(null, {
+        status: 302,
+        headers: { Location: '../#', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' },
       }),
-    }), 'beside: ' + file)
+    }), 'beside: old phone bookmark')
   }
   ctx.effect(() => webServer.register({
-    kind: 'exact', path: '/beside/jsqr.js', auth: 'anonymous',
-    resource: async () => new Response(await readFile(JSQR_URL), {
-      headers: {
-        'Cache-Control': 'public, max-age=86400',
-        'Referrer-Policy': 'no-referrer',
-        'X-Content-Type-Options': 'nosniff',
-        'Content-Type': 'text/javascript; charset=utf-8',
-      },
-    }),
-  }), 'beside: jsqr decoder')
+    kind: 'prefix', path: '/beside/s', auth: 'anonymous',
+    resource: async () => new Response(
+      '旧服务器入口已停用。请打开目标电脑自己的 DSH 地址。\nThis server shortcut has been retired. Open the DSH address of the computer you want to use.\n',
+      { status: 410, headers: { 'Cache-Control': 'no-store', 'Content-Type': 'text/plain; charset=utf-8' } },
+    ),
+  }), 'beside: retired server paths')
   ctx.effect(() => webServer.register({
     kind: 'exact',
     path: '/beside/state',
@@ -650,8 +464,8 @@ export function apply(ctx, config = {}) {
       let normalized
       try {
         normalized = normalizeCustomAddress(body?.url)
-      } catch {
-        sendJson(res, 400, { error: 'invalid-address' })
+      } catch (error) {
+        sendJson(res, 400, { error: error?.code === 'retired-server-address' ? error.code : 'invalid-address' })
         return
       }
       try {
@@ -714,33 +528,6 @@ export function apply(ctx, config = {}) {
       unregister()
     }
   }, 'beside: test remote address')
-  ctx.effect(() => webServer.register({
-    kind: 'exact',
-    path: '/beside/peers',
-    auth: 'required',
-    handler: async (req, res) => {
-      await ensurePeersLoaded()
-      if (peersDisposed) return sendJson(res, 503, { error: 'peer-registry-unavailable' })
-      if (req.method === 'GET') {
-        sendJson(res, 200, { peers: serializedPeers() })
-        return
-      }
-      if (req.method !== 'POST') {
-        sendJson(res, 405, { error: 'method-not-allowed' }, { Allow: 'GET, POST' })
-        return
-      }
-      let body
-      try {
-        body = await readJsonBody(req, MAX_CUSTOM_BODY_BYTES * 4)
-      } catch (error) {
-        sendJson(res, error?.code === 'BODY_TOO_LARGE' ? 413 : 400, { error: 'invalid-json' })
-        return
-      }
-      const write = peerWrites.then(() => updatePeers(body, res))
-      peerWrites = write.catch(() => {})
-      await write
-    },
-  }), 'beside: peer registry')
   ctx.effect(() => webServer.register({
     kind: 'exact',
     path: '/beside/device-checkin',
@@ -880,5 +667,5 @@ export function apply(ctx, config = {}) {
     timer.unref()
     return () => clearInterval(timer)
   }, 'beside: interface polling')
-  return Promise.all([ensureCustomLoaded(), ensurePeersLoaded(), pairedDevices.ensureLoaded(), refresh()])
+  return Promise.all([ensureCustomLoaded(), pairedDevices.ensureLoaded(), refresh()])
 }

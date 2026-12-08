@@ -4,7 +4,7 @@ Open the DSH sessions on your computer from a phone on the same network. **Phone
 
 ## Install and trust an address
 
-1. In the target DSH profile, open **Plugins → Add plugin → Install third-party plugin**. Enter the absolute path to the local `.tgz` package or the plugin source directory. For a Web profile you can also use `dsh plugin --profile web add /absolute/path/to/dsh-beside-1.1.0-alpha.1.tgz`. The package includes the QR dependencies.
+1. In the target DSH profile, open **Plugins → Add plugin → Install third-party plugin**. Enter the absolute path to the local `.tgz` package or the plugin source directory. For a Web profile you can also use `dsh plugin --profile web add /absolute/path/to/dsh-beside-1.1.0-alpha.2.tgz`. The package includes the QR dependencies.
 2. Open **Mobile / 移动端** in the sidebar. If no host is trusted yet, click **One-click setup / 一键补齐配置** (or **Add to trustedHosts / 一键加入** on any listed `.local:3080` / LAN IP candidate) to safely write `connection.trustedHosts` into the active profile's `cordis.patch.yml` (backed up automatically before first edit), then restart DSH once.
 3. Whenever you want to revert, open the **Trusted hosts config / 信任主机配置** card in the desktop panel and click **Clean up config / 一键清理配置** to remove the entries cleanly. For Web profiles you can also launch with `dsh --profile web --trusted-host studio.local:3080`.
 
@@ -34,15 +34,7 @@ This Beside alpha targets native device pairing in DSH 0.2.3 alpha, starting at 
 
 The desktop **Paired devices** list refreshes while visible. Each entry shows the last check-in and, when available, the session expiry. Expired sessions leave the list automatically. **Remove record** clears a row. A device with a valid session can appear again on its next visit. To end that session early, clear the site's data on the device.
 
-## Switch between servers on a phone
-
-Enable this version of Beside on each DSH you want to use. On the phone, tap **Switch server / 切换服务器** in the top-right conversation header, just left of the right sidebar toggle, or open `/beside/servers` on the instance you want to keep as your server list. Bookmark that page. It always includes its own server.
-
-Under **Add a server**, enter the HTTP(S) address of a DSH instance you trust. Sign in with the method supported by each server on first use. From a conversation, **Switch server** returns to the list.
-
-Devices using the same list host see additions, renames, and deletions the next time they open the list online. If the host is offline when you add an address, Beside saves it on the phone and retries when the list reconnects. To share a bookmark saved only on this phone by an older version, enter its address under **Add a server** again.
-
-The iPhone Home Screen app keeps its original site when switching and the list host connects to the selected address. When a target requires an external login, the app stays in the list and shows the connection status. To connect from the phone through a public address, add that HTTPS address to the Home Screen and open it there.
+Saved `/beside` bookmarks and Home Screen shortcuts still open this computer. An old `/beside/servers` bookmark opens the same computer’s DSH home page. To reach a different computer previously accessed through the switcher, open its own DSH address and bookmark it there.
 
 ## Remote access (bring your own network address)
 

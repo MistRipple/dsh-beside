@@ -7,14 +7,18 @@ import vm from 'node:vm'
 const client = await readFile(new URL('../client.js', import.meta.url), 'utf8')
 const createElement = (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat() })
 
-function registerClient(context, react = {}, reactDom = {}) {
+function registerClient(context, react = {}) {
   let entry
   vm.runInNewContext(client, {
     ...context,
     window: { __ModuleLoader__: { load(value) { entry = value } } },
   })
   const registered = new Map()
-  entry.factory(id => id === 'react' ? react : reactDom).apply({
+  const plugin = entry.factory(id => {
+    assert.equal(id, 'react')
+    return react
+  })
+  plugin.apply({
     effect: acquire => acquire(),
     locale: { register() {}, bind: () => key => key },
     slots: {
@@ -33,72 +37,60 @@ test('standalone main panel and embedded plugin config receive matching embedded
   assert.equal(registered.has('shell.overlay'), false)
 })
 
-function mountHeader(loc, extra = {}) {
-  const portals = []
-  const fakeCorner = { isConnected: true, hasAttribute: attr => attr === 'data-conversation-header-corner' }
-  const appendedStyles = []
+function mountCheckin(baseURI, context) {
+  const listeners = new Map()
+  const document = {
+    baseURI, visibilityState: 'visible',
+    addEventListener(type, listener) { listeners.set(type, listener) },
+    removeEventListener(type, listener) {
+      assert.equal(listeners.get(type), listener)
+      listeners.delete(type)
+    },
+  }
   let cleanup
-  const registered = registerClient({
-    location: loc,
-    URL,
-    sessionStorage: {
-      getItem: key => extra.sessionStorage?.[key] ?? null,
-      setItem() {},
-      removeItem() {},
-    },
-    localStorage: extra.storage ?? { getItem: key => extra.localStorage?.[key] ?? null },
-    crypto: extra.crypto,
-    navigator: extra.navigator,
-    fetch: extra.fetch,
-    MutationObserver: class { observe() {} disconnect() {} },
-    document: {
-      baseURI: extra.baseURI ?? `${loc.protocol}//${loc.host}/`,
-      body: {},
-      head: { appendChild: el => appendedStyles.push(el) },
-      createElement: tag => ({
-        tag, attrs: {}, textContent: '',
-        setAttribute(k, v) { this.attrs[k] = v },
-        remove() { const i = appendedStyles.indexOf(this); if (i !== -1) appendedStyles.splice(i, 1) },
-      }),
-      querySelector: sel => sel === '[data-conversation-header-corner]' ? fakeCorner : null,
-    },
-  }, {
-    createElement,
-    useState: () => [fakeCorner, () => {}],
-    useLayoutEffect: fn => { cleanup = fn() },
-  }, {
-    createPortal: (node, target) => { portals.push({ node, target }); return node },
-  })
-  registered.get('shell.overlay').component({ t: key => key })
-  return { portals, fakeCorner, appendedStyles, cleanup }
+  const slots = registerClient({
+    URL, AbortController, location: new URL('sessions/123', baseURI), document, ...context,
+  }, { useEffect: effect => { cleanup = effect() } })
+  const overlay = slots.get('shell.overlay')
+  assert.equal(overlay.options.id, 'beside-device-checkin')
+  assert.equal(overlay.component(), null, 'Web check-in renders no header or overlay control')
+  assert.deepEqual([...listeners.keys()], ['visibilitychange'])
+  return { cleanup, document, listeners }
 }
 
-test('mobile client registers top-right header server switcher with clean hostname display', () => {
-  for (const [loc, expectedText, expectedAria, expectedHref, extra] of [
-    [{ protocol: 'http:', origin: 'http://Mac-2.local:3080', host: 'Mac-2.local:3080', hostname: 'Mac-2.local', port: '3080', pathname: '/' }, 'Mac-2.local', 'switchServers · Mac-2.local:3080', 'http://mac-2.local:3080/beside/servers', {}],
-    [{ protocol: 'http:', origin: 'http://Mac-2.local:3081', host: 'Mac-2.local:3081', hostname: 'Mac-2.local', port: '3081', pathname: '/' }, 'Mac-2.local:3081', 'switchServers · Mac-2.local:3081', 'http://mac-2.local:3081/beside/servers', {}],
-    [{ protocol: 'https:', origin: 'https://dsh.example.com', host: 'dsh.example.com', hostname: 'dsh.example.com', port: '', pathname: '/' }, 'dsh.example.com', 'switchServers · dsh.example.com', 'https://dsh.example.com/beside/servers', { sessionStorage: { 'beside.switcher.home': 'http://mac-2.local:3080/beside/servers' } }],
-    [{ protocol: 'https:', origin: 'https://dsh.example.com', host: 'dsh.example.com', hostname: 'dsh.example.com', port: '', pathname: '/beside/s/s-abc1234567/' }, '办公室 Mac', 'switchServers · dsh.example.com', 'https://dsh.example.com/beside/servers', { baseURI: 'https://dsh.example.com/beside/s/s-abc1234567/', localStorage: { 'beside.servers.v1': JSON.stringify([{ id: 's-abc1234567', label: '办公室 Mac', proxyPath: '/beside/s/s-abc1234567/' }]) } }],
-  ]) {
-    const { portals, fakeCorner, appendedStyles, cleanup } = mountHeader(loc, extra)
-    assert.equal(portals.length, 1)
-    assert.equal(portals[0].target, fakeCorner)
-    const link = portals[0].node.type(portals[0].node.props)
-    assert.equal(link.props.className, 'beside-header-switch')
-    assert.equal(link.props.href, expectedHref)
-    assert.equal(link.props['aria-label'], expectedAria)
-    const hostSpan = link.children.find(child => child?.props?.className === 'beside-header-host')
-    assert.deepEqual(hostSpan.children, [expectedText])
-    assert.ok(appendedStyles.some(el => el.attrs['data-beside-header-style'] === ''))
-    cleanup()
-    assert.equal(appendedStyles.length, 0, 'unmount restores the host page styles')
-  }
+test('Web checks in on mount and foreground, and disposes its listener and request on unmount', async () => {
+  const requests = []
+  let now = 0
+  const { cleanup, document, listeners } = mountCheckin('http://mac.local:3080/', {
+    Date: { now: () => now }, fetch: async (_url, options) => { requests.push(options) },
+  })
+  const settle = () => new Promise(resolve => setImmediate(resolve))
+  await settle()
+  assert.equal(requests.length, 1)
+  const visible = listeners.get('visibilitychange')
+  now += 1_000
+  visible()
+  await settle()
+  assert.equal(requests.length, 1)
+  now += 60_000
+  document.visibilityState = 'hidden'
+  visible()
+  await settle()
+  assert.equal(requests.length, 1)
+  document.visibilityState = 'visible'
+  visible()
+  await settle()
+  assert.equal(requests.length, 2)
+  assert.equal(requests[1].signal.aborted, false)
+  cleanup()
+  assert.equal(listeners.size, 0)
+  assert.equal(requests[1].signal.aborted, true)
 })
 
 async function checkin(baseURI, storage, crypto, navigator = {}) {
   const requests = []
-  const { cleanup } = mountHeader(new URL('sessions/123', baseURI), {
-    baseURI, storage, crypto, navigator,
+  const { cleanup } = mountCheckin(baseURI, {
+    localStorage: storage, crypto, navigator,
     fetch: async (url, options) => requests.push({ url, options }),
   })
   await new Promise(resolve => setImmediate(resolve))
@@ -116,14 +108,14 @@ test('device check-in reuses an installation per app root on HTTP LAN and HTTPS'
   const storage = { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) }
   const lan = 'http://mac.local:3080/'
   const secure = 'https://dsh.example.com/'
-  const peer = secure + 'beside/s/s-abc1234567/'
+  const subpath = secure + 'dsh/'
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
   const http = await checkin(lan, storage, { getRandomValues: bytes => webcrypto.getRandomValues(bytes) })
   const https = await checkin(secure, storage, webcrypto)
-  const proxied = await checkin(peer, storage, webcrypto)
-  for (const body of [http, https, proxied]) assert.match(body.installationId, uuid)
-  assert.equal(new Set([http, https, proxied].map(body => body.installationId)).size, 3)
-  for (const [root, old] of [[lan, http], [secure, https], [peer, proxied]]) {
+  const prefixed = await checkin(subpath, storage, webcrypto)
+  for (const body of [http, https, prefixed]) assert.match(body.installationId, uuid)
+  assert.equal(new Set([http, https, prefixed].map(body => body.installationId)).size, 3)
+  for (const [root, old] of [[lan, http], [secure, https], [subpath, prefixed]]) {
     const reopened = await checkin(root, storage, {}, { standalone: true })
     assert.deepEqual(reopened, { standalone: true, installationId: old.installationId })
   }

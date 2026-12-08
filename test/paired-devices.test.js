@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import test from 'node:test'
-import { dshRemoteCookieNames } from '../proxy.js'
 import {
+  dshRemoteCookieNames,
   extractCookieSessionMeta,
   parseUserAgent,
   extractSourceIp,

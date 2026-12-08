@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import net from 'node:net'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Readable } from 'node:stream'
 import { createBridge, openListener, apply, inject, isRoutableLanIpv4, pairingEntry } from '../index.js'
 
 test('isRoutableLanIpv4 filters loopback, link-local, multicast, and proxy TUN fake-IP ranges', () => {
@@ -121,30 +120,26 @@ test('forwards bytes through a real loopback splice and closes both sides', asyn
   await new Promise((resolve) => upstream.close(resolve))
 })
 
-test('declares native route authentication and uses the owning profile for its patch and peer registry', async t => {
+test('uses the owning profile, protects device and configuration routes, and keeps old bookmarks local', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-beside-profile-'))
   const patchPath = join(dir, 'profile-overrides.yml')
   await writeFile(patchPath, '# profile overrides\n')
   const routes = new Map()
-  const upgrades = new Map()
   const effects = []
   t.after(async () => {
     for (const release of effects.reverse()) await release()
     assert.equal(routes.size, 0)
-    assert.equal(upgrades.size, 0)
     await rm(dir, { recursive: true, force: true })
   })
-  function register(table, route) {
-    table.set(route.path, route)
-    return () => table.delete(route.path)
-  }
   const ctx = {
     ...context(new Set(['office.example.test'])),
     get: key => key === 'profileContext' ? { dir, patchPath } : undefined,
     webServer: {
       getOrigin: () => 'http://127.0.0.1:43123',
-      register: route => register(routes, route),
-      registerUpgrade: route => register(upgrades, route),
+      register(route) {
+        routes.set(route.path, route)
+        return () => routes.delete(route.path)
+      },
     },
     effect: acquire => effects.push(acquire()),
     inject() {},
@@ -153,7 +148,7 @@ test('declares native route authentication and uses the owning profile for its p
   assert.ok(inject.includes('connection.authentication'))
   await apply(ctx, { allInterfaces: false, publishMdns: false, publicUrl: 'https://office.example.test/' })
   assert.equal(routes.get('/beside'), pairingEntry)
-  const publicPaths = ['/beside', '/beside/arrive', '/beside/servers', '/beside/switcher.js', '/beside/jsqr.js']
+  const publicPaths = ['/beside', '/beside/arrive', '/beside/servers', '/beside/s']
   for (const path of publicPaths) assert.equal(routes.get(path)?.auth, 'anonymous', path)
   for (const [path, route] of routes) {
     if (!publicPaths.includes(path)) assert.equal(route.auth, 'required', path)
@@ -164,17 +159,19 @@ test('declares native route authentication and uses the owning profile for its p
   assert.equal(state.customAddress.trusted, true)
   assert.equal(state.profilePatchPath, patchPath)
 
-  const root = 'https://other.example.test/'
-  const request = Readable.from([Buffer.from(JSON.stringify({ action: 'add', url: root }))])
-  request.method = 'POST'
-  let reply
-  await routes.get('/beside/peers').handler(request, {
-    writeHead(status) { assert.equal(status, 200) },
-    end(body) { reply = JSON.parse(body) },
-  })
-  const [{ id, proxyPath }] = reply.peers
-  const stored = JSON.parse(await readFile(join(dir, 'plugin-data/dsh-beside/peers.json'), 'utf8'))
-  assert.deepEqual(stored, [{ id, root, label: 'other.example.test' }])
-  assert.equal(routes.get(`/beside/s/${id}`).auth, 'required')
-  assert.equal(upgrades.get(`${proxyPath}api/remote.mux`).auth, 'required')
+  // The host matches a prefix only at its own path or the following slash.
+  assert.deepEqual([...routes.values()].filter(route => route.kind === 'prefix').map(route => route.path), ['/beside/s'])
+  const retired = await routes.get('/beside/s').resource(new Request('https://phone.example.test/beside/s/old/'))
+  assert.equal(retired.status, 410)
+  assert.equal(retired.headers.get('location'), null)
+  assert.equal(retired.headers.get('content-type'), 'text/plain; charset=utf-8')
+  assert.equal(retired.headers.get('cache-control'), 'no-store')
+  assert.match(await retired.text(), /请打开目标电脑自己的 DSH 地址/)
+
+  for (const path of ['/beside/servers', '/beside/arrive']) {
+    const bookmark = `https://phone.example.test/prefix${path}#open=old-picker`
+    const redirect = await routes.get(path).resource(new Request(bookmark))
+    assert.equal(redirect.status, 302)
+    assert.equal(new URL(redirect.headers.get('location'), bookmark).href, 'https://phone.example.test/prefix/#')
+  }
 })

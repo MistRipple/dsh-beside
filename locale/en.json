@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Phone access",
-    "description": "Open this DSH instance from your phone at a stable local address, sign in through DSH, and switch between saved servers.",
+    "description": "Scan a local QR code to pair your phone with DSH, then use the same bookmark to return to your sessions.",
     "detail": "docs/DETAIL.md"
   }
 }

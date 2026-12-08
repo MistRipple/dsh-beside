@@ -10,14 +10,7 @@ Use the sessions running on this computer from your phone over the same Wi-Fi, w
 
 The desktop **Paired devices** list updates as devices check in. Session expiry removes the corresponding record automatically. **Remove record** clears the list entry. A signed-in device can appear again on its next visit.
 
-## Switch between multiple servers
-
-Enable **Phone access** on every DSH instance you want to reach from your phone.
-
-- Tap the **server switcher** in the top-right corner of any mobile conversation (to the left of the right sidebar toggle) to open `/beside/servers`.
-- Add an instance you trust. During a switch in the iPhone Home Screen app, the phone stays connected to its original site and the list host connects to the selected server.
-- Use an address the list host can reach directly. If the target requires a Cloudflare Access browser login, the app shows the reason in the server list. To connect from the phone through the public address, open its own HTTPS Home Screen icon.
-- Each server manages its own sign-in. Pair with each target when DSH prompts you.
+An old server-list bookmark opens DSH on the computer that hosted the list. For a Home Screen shortcut to another computer, open that computer’s own DSH address and add it to the Home Screen.
 
 ## Remote access (custom address)
 

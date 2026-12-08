@@ -1,5 +1,5 @@
 /**
- * dsh-beside settings panel, plugin config view, and mobile server switcher.
+ * dsh-beside settings panel, plugin config view, and browser device check-in.
  *
  * The panel reports addresses a phone can reach and the steps to pair one. It
  * keeps no credential and performs no approval itself. Desktop-only approval is
@@ -9,7 +9,6 @@ window.__ModuleLoader__.load({
   id: 'dsh-beside',
   factory(require) {
     const React = require('react')
-    const { createPortal } = require('react-dom')
     const h = React.createElement
 
     const PANEL_ID = 'beside'
@@ -17,9 +16,6 @@ window.__ModuleLoader__.load({
 
     const EN = {
       phoneAccess: 'Phone access',
-      switchServers: 'Switch server',
-      openServerList: 'Open server list',
-      serverSwitchDesc: 'Switch between multiple DSH servers in one tab. Each server manages its own sign-in and sessions.',
       subtitle: 'Open the sessions on this computer from your phone over local Wi-Fi or a remote address.',
       loading: 'Checking addresses…',
       remoteTestLaunchLink: 'DSH responded in {ms} ms. Initial sign-in requires its private Web startup link.',
@@ -71,8 +67,9 @@ window.__ModuleLoader__.load({
       remoteCleared: 'Custom remote address cleared.',
       remoteTrusted: 'Trusted',
       remoteUntrusted: 'Awaiting trustedHosts',
-      remoteUntrustedHint: 'Add {authority} to connection.trustedHosts in this profile and restart DSH to enable QR pairing and switching.',
+      remoteUntrustedHint: 'Add {authority} to connection.trustedHosts in this profile and restart DSH to enable QR pairing.',
       remoteInvalid: 'Enter a clean HTTP or HTTPS URL without credentials, query parameters, or fragments.',
+      remoteRetired: 'This shortcut has been retired. Enter the DSH address of the computer you want to reach.',
       remoteSaveFailed: 'Could not save the remote address. Check the connection and try again.',
       remoteTest: 'Test connection',
       remoteTesting: 'Testing…',
@@ -147,9 +144,6 @@ window.__ModuleLoader__.load({
     }
     const ZH = {
       phoneAccess: '移动端',
-      switchServers: '切换服务器',
-      openServerList: '打开服务器列表',
-      serverSwitchDesc: '在同一标签页切换多台 DSH 服务器，每台独立管理登录与会话记录。',
       subtitle: '用手机扫码或通过远程地址访问本台电脑的 DSH 会话。',
       loading: '正在检查可用地址…',
       remoteTestLaunchLink: 'DSH 已响应（{ms} 毫秒）。首次登录需要 Web 服务的私密启动链接。',
@@ -201,8 +195,9 @@ window.__ModuleLoader__.load({
       remoteCleared: '已清除自定义远程地址。',
       remoteTrusted: '已信任',
       remoteUntrusted: '待加入 trustedHosts',
-      remoteUntrustedHint: '请将 {authority} 加入当前 profile 的 connection.trustedHosts 并重启 DSH，生效后即可扫码配对与跨机切换。',
+      remoteUntrustedHint: '请将 {authority} 加入当前 profile 的 connection.trustedHosts 并重启 DSH，生效后即可扫码配对。',
       remoteInvalid: '请输入干净的 HTTP 或 HTTPS 地址（不要包含账号密码、查询参数或片段）。',
+      remoteRetired: '这个旧入口已停用。请输入目标电脑自己的 DSH 地址。',
       remoteSaveFailed: '保存远程地址失败，请检查连接后重试。',
       remoteTest: '测试连接',
       remoteTesting: '测试中…',
@@ -282,138 +277,6 @@ window.__ModuleLoader__.load({
         : globalThis.navigator?.language ?? ''
       return /^zh/i.test(language) ? ZH[key] ?? key : EN[key] ?? key
     }
-
-    function displayHost(loc = globalThis.location) {
-      if (!loc) return ''
-      const port = loc.port ?? ''
-      if (!port || port === '80' || port === '443' || port === '3080') {
-        return loc.hostname || loc.host || ''
-      }
-      return loc.host || loc.hostname || ''
-    }
-
-    function activeProxyPeerId(loc = globalThis.location) {
-      const match = String(loc?.pathname ?? '').match(/\/beside\/s\/(s-[0-9a-f]{10})(?:\/|$)/)
-      return match ? match[1] : null
-    }
-
-    function displayServerName(loc = globalThis.location) {
-      const peerId = activeProxyPeerId(loc)
-      try {
-        if (peerId) {
-          const rows = JSON.parse(localStorage.getItem('beside.servers.v1') || '[]')
-          const match = Array.isArray(rows)
-            ? rows.find(row => row?.id === peerId || row?.proxyPath === `/beside/s/${peerId}/`)
-            : null
-          if (match?.label) return match.label
-        } else {
-          const homeRemark = (localStorage.getItem('beside.servers.homeLabel.v1') || '').trim()
-          if (homeRemark) return homeRemark
-        }
-      } catch { /* Storage unavailable. */ }
-      return displayHost(loc)
-    }
-
-    function switcherHref() {
-      const loc = globalThis.location
-      const peerId = activeProxyPeerId(loc)
-      if (peerId) {
-        const prefix = loc.pathname.slice(0, loc.pathname.indexOf(`/beside/s/${peerId}`))
-        return new URL(`${prefix}/beside/servers`, loc.origin).href
-      }
-      return new URL('beside/servers', document.baseURI).href
-    }
-
-    // Scoped styles for the mobile top-right header server switcher (mounted via shell.overlay).
-    // Aligns pixel-for-pixel with DSH's 28px header controls (ExpandButton & AgentPresetSeat).
-    // Also locks root overscroll to curb mobile browser swipe-back/forward and pull-to-refresh.
-    const headerSwitchStyles = `
-      html, body {
-        overscroll-behavior: none;
-        overscroll-behavior-x: none;
-        overscroll-behavior-y: none;
-      }
-      .beside-header-switch {
-        position: relative;
-        order: -1;
-        flex: none;
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-        box-sizing: border-box;
-        height: 28px;
-        max-width: min(36vw, 152px);
-        padding: 0 7px 0 8px;
-        border: 0.5px solid var(--dsw-alias-border-l2, rgba(0, 0, 0, 0.1));
-        border-radius: var(--dsw-radius-sm, 8px);
-        background: var(--dsw-alias-fill-tsp-secondary, color-mix(in srgb, var(--dsw-alias-label-primary, currentColor) 4%, transparent));
-        color: var(--dsw-alias-label-primary, inherit);
-        font-family: var(--dsw-font-family, inherit);
-        font-size: 12px;
-        font-weight: 500;
-        line-height: 16px;
-        text-decoration: none;
-        white-space: nowrap;
-        cursor: pointer;
-        user-select: none;
-        -webkit-tap-highlight-color: transparent;
-        touch-action: manipulation;
-        transition: background var(--ds-transition-duration-fast, 0.1s) var(--ds-ease-in-out, ease),
-                    border-color var(--ds-transition-duration-fast, 0.1s) var(--ds-ease-in-out, ease);
-      }
-      /* Expand touch target vertically to ~42px without stretching DSH's 30px titleRow. */
-      .beside-header-switch::after {
-        content: '';
-        position: absolute;
-        inset: -7px -2px;
-      }
-      [data-conversation-header-corner] > .beside-header-switch:not(:only-child) {
-        margin-inline-end: 6px;
-      }
-      :not([data-conversation-header-corner]) > .beside-header-switch {
-        margin-inline-start: auto;
-        margin-inline-end: -16px;
-      }
-      @media (hover: hover) {
-        .beside-header-switch:hover {
-          background: var(--dsw-alias-interactive-bg-hover, rgba(38, 49, 72, 0.06));
-          border-color: var(--dsw-alias-border-l3, rgba(0, 0, 0, 0.14));
-        }
-      }
-      .beside-header-switch:active {
-        background: var(--dsw-alias-interactive-bg-active, rgba(38, 49, 72, 0.1));
-      }
-      .beside-header-switch:focus-visible {
-        outline: 2px solid var(--dsw-alias-state-business-primary, #4176e6);
-        outline-offset: 2px;
-      }
-      .beside-header-dot {
-        flex: none;
-        width: 6px;
-        height: 6px;
-        border-radius: 999px;
-        background: var(--dsw-alias-state-success-primary, #22c55e);
-        box-shadow: 0 0 0 2px color-mix(in srgb, var(--dsw-alias-state-success-primary, #22c55e) 18%, transparent);
-      }
-      .beside-header-host {
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        letter-spacing: -0.005em;
-      }
-      .beside-header-chevron {
-        flex: none;
-        color: var(--dsw-alias-label-caption, var(--dsw-alias-label-secondary, currentColor));
-      }
-      @media (max-width: 380px) {
-        .beside-header-switch {
-          max-width: min(33vw, 118px);
-          padding: 0 6px 0 7px;
-          gap: 4px;
-        }
-      }
-    `
 
     const styles = `
       .beside {
@@ -993,8 +856,8 @@ window.__ModuleLoader__.load({
         h('path', { d: 'M18.5 16.5h.01' }))
     }
 
-    function ChevronsIcon({ size = 12, className = '' }) {
-      return h('svg', { width: size, height: size, viewBox: '0 0 16 16', 'aria-hidden': true, className, fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' },
+    function ChevronsIcon({ size = 12 }) {
+      return h('svg', { width: size, height: size, viewBox: '0 0 16 16', 'aria-hidden': true, fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round' },
         h('path', { d: 'M5.25 6.25 8 3.5l2.75 2.75' }),
         h('path', { d: 'M5.25 9.75 8 12.5l2.75-2.75' }))
     }
@@ -1031,123 +894,6 @@ window.__ModuleLoader__.load({
             ? 'beside-control-danger'
             : ''
       return h('button', { type: 'button', className: `beside-control ${variantClass} ${className}`.trim(), ...props }, children)
-    }
-
-    function ServerSwitch({ t, inHeader = false }) {
-      const href = switcherHref()
-      const fullHost = globalThis.location?.host ?? ''
-      const shortName = displayServerName(globalThis.location)
-      const label = `${t('switchServers')} · ${fullHost}`
-      const targetTitle = `${t('switchServers')} (${shortName})`
-      const markReturn = () => {
-        try {
-          sessionStorage.setItem('beside.switcher.activePeer', activeProxyPeerId(globalThis.location) || '')
-          if (new URL(href).origin === globalThis.location?.origin) {
-            sessionStorage.setItem('beside.switcher.canBack', '1')
-          }
-        } catch { /* Ignore storage restrictions. */ }
-      }
-      if (inHeader) {
-        return h('a', {
-          href,
-          className: 'beside-header-switch',
-          'aria-label': label,
-          title: targetTitle,
-          referrerPolicy: 'no-referrer',
-          onClick: markReturn,
-        },
-        h('span', { className: 'beside-header-dot', 'aria-hidden': true }),
-        h('span', { className: 'beside-header-host', dir: 'ltr' }, shortName),
-        h(ChevronsIcon, { size: 12, className: 'beside-header-chevron' }))
-      }
-      return h('section', { className: 'beside-section' },
-        h('div', { className: 'beside-card' },
-          h('div', { className: 'beside-row' },
-            h('div', { className: 'beside-row-main' },
-              h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
-                h('h2', null, t('switchServers')),
-                h('span', { className: 'beside-badge', 'data-tone': 'ready', dir: 'ltr' },
-                  h('span', { className: 'beside-dot', 'aria-hidden': true }), shortName)),
-              h('p', { className: 'beside-muted' }, t('serverSwitchDesc'))),
-            h('div', { className: 'beside-row-actions' },
-              h('a', {
-                href,
-                className: 'beside-control beside-control-primary',
-                'aria-label': label,
-                referrerPolicy: 'no-referrer',
-                onClick: markReturn,
-              }, t('openServerList'))))))
-    }
-
-    function installMobileGestureGuard() {
-      if (typeof window === 'undefined' || !('ontouchstart' in window || (globalThis.navigator?.maxTouchPoints ?? 0) > 0)) {
-        return () => {}
-      }
-      const EDGE_PX = 24
-      const INTERACTIVE = 'a, button, input, textarea, select, label, summary, [role="button"], [contenteditable]'
-      let startX = 0
-      let startY = 0
-      let startTarget = null
-      let edgeTouch = false
-
-      const findScrollable = (node, axis) => {
-        let el = node instanceof Element ? node : node?.parentElement ?? null
-        while (el && el !== document.documentElement) {
-          const style = getComputedStyle(el)
-          if (axis === 'x') {
-            if (/(auto|scroll)/.test(style.overflowX) && el.scrollWidth > el.clientWidth + 1) return el
-          } else if (/(auto|scroll)/.test(style.overflowY) && el.scrollHeight > el.clientHeight + 1) {
-            return el
-          }
-          el = el.parentElement
-        }
-        return null
-      }
-
-      const onTouchStart = (event) => {
-        if (event.touches.length !== 1) { edgeTouch = false; return }
-        const touch = event.touches[0]
-        startX = touch.clientX
-        startY = touch.clientY
-        startTarget = event.target
-        edgeTouch = startX <= EDGE_PX || startX >= window.innerWidth - EDGE_PX
-        if (edgeTouch && !(startTarget instanceof Element && startTarget.closest(INTERACTIVE))) {
-          event.preventDefault()
-        }
-      }
-
-      const onTouchMove = (event) => {
-        if (event.touches.length !== 1) return
-        const touch = event.touches[0]
-        const dx = touch.clientX - startX
-        const dy = touch.clientY - startY
-        if (Math.abs(dx) > Math.abs(dy)) {
-          if (edgeTouch) { event.preventDefault(); return }
-          const sx = findScrollable(startTarget, 'x')
-          if (!sx || (dx > 0 && sx.scrollLeft <= 0) || (dx < 0 && sx.scrollLeft + sx.clientWidth >= sx.scrollWidth - 1)) {
-            event.preventDefault()
-          }
-          return
-        }
-        const sy = findScrollable(startTarget, 'y')
-        if (!sy) { event.preventDefault(); return }
-        if ((dy > 0 && sy.scrollTop <= 0) || (dy < 0 && sy.scrollTop + sy.clientHeight >= sy.scrollHeight - 1)) {
-          event.preventDefault()
-        }
-      }
-
-      const onTouchEnd = () => { edgeTouch = false; startTarget = null }
-
-      document.addEventListener('touchstart', onTouchStart, { passive: false })
-      document.addEventListener('touchmove', onTouchMove, { passive: false })
-      document.addEventListener('touchend', onTouchEnd, { passive: true })
-      document.addEventListener('touchcancel', onTouchEnd, { passive: true })
-      return () => {
-        document.removeEventListener('touchstart', onTouchStart)
-        document.removeEventListener('touchmove', onTouchMove)
-        document.removeEventListener('touchend', onTouchEnd)
-        document.removeEventListener('touchcancel', onTouchEnd)
-      }
     }
 
     const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
@@ -1191,21 +937,14 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function HeaderServerSwitch({ t }) {
-      const [target, setTarget] = React.useState(null)
-      React.useLayoutEffect(() => {
-        try { sessionStorage.removeItem('beside.switcher.home') } catch { /* Ignore storage restrictions. */ }
-        const styleEl = document.createElement('style')
-        styleEl.setAttribute('data-beside-header-style', '')
-        styleEl.textContent = headerSwitchStyles
-        document.head.appendChild(styleEl)
-        const releaseGestures = installMobileGestureGuard()
+    function DeviceCheckin() {
+      React.useEffect(() => {
+        const lifetime = new AbortController()
         const isStandalone = () => Boolean(
           globalThis.window?.matchMedia?.('(display-mode: standalone)')?.matches ||
           globalThis.navigator?.standalone,
         )
-        let mounted = true
-        let lastCheckinAt = 0
+        let lastCheckinAt = -Infinity
         const sendCheckin = async () => {
           if (typeof globalThis.fetch !== 'function') return
           const nowTs = Date.now()
@@ -1213,9 +952,10 @@ window.__ModuleLoader__.load({
           lastCheckinAt = nowTs
           const url = apiUrl('beside/device-checkin')
           const installationId = await checkinInstallationId()
-          if (!mounted) return
+          if (lifetime.signal.aborted) return
           void globalThis.fetch(url, {
             method: 'POST',
+            signal: lifetime.signal,
             credentials: 'same-origin',
             cache: 'no-store',
             headers: { 'Content-Type': 'application/json' },
@@ -1227,27 +967,12 @@ window.__ModuleLoader__.load({
           if (document.visibilityState === 'visible') void sendCheckin()
         }
         document.addEventListener?.('visibilitychange', onVisibility)
-        // The corner is a single DSH slot owned by the sidebar toggle. Share
-        // its flex row without replacing the toggle or its keyboard shortcut.
-        const locate = () => document.querySelector('[data-conversation-header-corner]') ??
-          document.querySelector('[data-conversation-header-leading]')?.nextElementSibling ?? null
-        let current = locate()
-        setTarget(current)
-        const observer = new MutationObserver(() => {
-          if (current?.isConnected && current.hasAttribute('data-conversation-header-corner')) return
-          const next = locate()
-          if (next !== current) { current = next; setTarget(next) }
-        })
-        observer.observe(document.body, { childList: true, subtree: true })
         return () => {
-          mounted = false
+          lifetime.abort()
           document.removeEventListener?.('visibilitychange', onVisibility)
-          observer.disconnect()
-          releaseGestures()
-          styleEl.remove()
         }
       }, [])
-      return target && createPortal(h(ServerSwitch, { t, inHeader: true }), target)
+      return null
     }
 
     function apiUrl(relPath) {
@@ -1859,6 +1584,7 @@ window.__ModuleLoader__.load({
         } catch (err) {
           let text = t('remoteSaveFailed')
           if (err?.code === 'invalid-address') text = t('remoteInvalid')
+          else if (err?.code === 'retired-server-address') text = t('remoteRetired')
           else if (err?.status === 404 || err?.status === 405) text = t('remoteRestartNeeded')
           setFeedback({ tone: 'error', text })
         } finally {
@@ -2128,7 +1854,6 @@ window.__ModuleLoader__.load({
         embedded && h('div', { className: 'beside-section-head' },
           h('h2', null, t('addressesTitle')),
           h('div', { className: 'beside-head-actions' }, statusPill, refreshAction)),
-        !DESKTOP && h(ServerSwitch, { t }),
         addressContent,
         DESKTOP && showPairing && props.approval ? h(props.approval, { remoteConnection, t, onApproved: handleApproved }) : null,
         DESKTOP && state && h(PairedDevicesSection, { devices, onDevicesChange: handlePairedChange, refreshFailed, t }),
@@ -2185,8 +1910,8 @@ window.__ModuleLoader__.load({
         ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: PANEL_ID, locale: 'dsh-beside', inject: panelProps(false) }, BesidePanel))
         if (!DESKTOP) {
           ctx.slots.inject('shell.overlay', () => ctx.slots.register({
-            name: 'shell.overlay', id: 'beside-servers', locale: 'dsh-beside',
-          }, HeaderServerSwitch))
+            name: 'shell.overlay', id: 'beside-device-checkin',
+          }, DeviceCheckin))
         }
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({ name: 'sidebar.panellist', id: PANEL_ID, order: 30, label: () => t('phoneAccess') }, BesideIcon))
         ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({ name: 'plugins.bundle.config', key: 'dsh-beside', locale: 'dsh-beside', inject: panelProps(true) }, BesidePanel))
