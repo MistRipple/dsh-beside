@@ -28,9 +28,9 @@ import { execFile } from 'node:child_process'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { createJoinCode } from './join-code.js'
-import { isTrustedAddress } from './trust.js'
-import { normalizeCustomAddress, loadCustomAddress, saveCustomAddress } from './custom-address.js'
-import { parsePeerTarget, proxyHttp, proxyUpgrade, loadPeers, savePeers } from './proxy.js'
+import { createRoutes, isTrustedAddress } from './trust.js'
+import { normalizeCustomAddress, loadCustomAddress, saveCustomAddress, probeCustomAddress } from './custom-address.js'
+import { parsePeerTarget, resolvePeerTransport, proxyHttp, proxyUpgrade, loadPeers, savePeers } from './proxy.js'
 import { createPairedDeviceStore } from './paired-devices.js'
 import { createPatchConfigManager, isLocalDesktopRequest } from './patch-config.js'
 
@@ -306,14 +306,22 @@ const pageHeaders = {
 }
 const arrivalPage = '<!doctype html><meta charset="utf-8"><title>DSH</title><script type="module" src="./switcher.js"></script>'
 
+function isPublishedNavigation(request, authorities) {
+  if (request?.method !== 'GET') return false
+  const { url, headers } = request
+  // The rc.5 resource receives a Fetch Request resolved against a placeholder origin.
+  const target = headers instanceof Headers ? new URL('/beside/arrive', url).href : '/beside/arrive'
+  const header = name => headers instanceof Headers ? headers.get(name) : headers[name]
+  const host = header('host')
+  return url === target && header('origin') == null && header('sec-fetch-mode') === 'navigate' &&
+    header('sec-fetch-dest') === 'document' && header('sec-fetch-site') === 'cross-site' &&
+    typeof host === 'string' && authorities().includes(host.toLowerCase())
+}
+
 /** A public navigation document, identical for every visitor and independent of DSH authentication. */
 export function serveArrival(authorities) {
   return async (req, res, next) => {
-    if (req.url !== '/beside/arrive' || req.method !== 'GET' || req.headers.origin ||
-        req.headers['sec-fetch-mode'] !== 'navigate' || req.headers['sec-fetch-dest'] !== 'document' ||
-        req.headers['sec-fetch-site'] !== 'cross-site' || !authorities().includes(req.headers.host?.toLowerCase())) {
-      return next()
-    }
+    if (!isPublishedNavigation(req, authorities)) return next()
     res.writeHead(200, { ...pageHeaders, 'Content-Type': 'text/html; charset=utf-8' })
     res.end(arrivalPage)
   }
@@ -343,33 +351,23 @@ function sendJson(res, status, data, extraHeaders = {}) {
   res.end(JSON.stringify(data))
 }
 
-function resolveProfileDir(ctx, config) {
-  if (typeof config?.profileDir === 'string' && config.profileDir) return config.profileDir
-  if (typeof ctx.get === 'function') {
-    const base = ctx.get('baseDir')
-    if (typeof base === 'string' && base) return base
-    if (!config?.dataDir) return process.cwd()
-    return null
-  }
-  return typeof ctx.baseDir === 'string' && ctx.baseDir ? ctx.baseDir : null
-}
-
-function resolveDataDir(ctx, config) {
-  if (typeof config?.dataDir === 'string' && config.dataDir) return config.dataDir
-  const profileDir = resolveProfileDir(ctx, config)
-  if (profileDir) return join(profileDir, 'plugin-data', 'dsh-beside')
-  return null
+function profilePaths(ctx, config) {
+  const profile = ctx.get?.('profileContext')
+  const baseDir = typeof ctx.get === 'function' ? ctx.get('baseDir') : ctx.baseDir
+  const dir = config.profileDir || profile?.dir || baseDir
+  const profilePatchPath = !config.profileDir && profile?.patchPath || (dir ? join(dir, 'cordis.patch.yml') : null)
+  const dataDir = config.dataDir || (dir ? join(dir, 'plugin-data', 'dsh-beside') : null)
+  return { profilePatchPath, dataDir }
 }
 
 /** Register routes and services before allowing the first listener to open. */
 export function apply(ctx, config = {}) {
+  const routes = createRoutes(ctx)
   const defaultLoopback = config.allInterfaces !== false || config.publishMdns !== false
   const bridge = createBridge(ctx, { bindLoopback: defaultLoopback, ...config })
   ctx.effect(() => () => bridge.dispose(), 'beside: network bridge')
 
-  const profileDir = resolveProfileDir(ctx, config)
-  const profilePatchPath = profileDir ? join(profileDir, 'cordis.patch.yml') : null
-  const dataDir = resolveDataDir(ctx, config)
+  const { profilePatchPath, dataDir } = profilePaths(ctx, config)
   const storagePath = dataDir ? join(dataDir, 'custom-address.json') : null
   const peersStoragePath = dataDir ? join(dataDir, 'peers.json') : null
   const pairedStoragePath = dataDir ? join(dataDir, 'paired-devices.json') : null
@@ -379,56 +377,65 @@ export function apply(ctx, config = {}) {
   // Same-origin peer proxy registry: mounts `/beside/s/<id>` + `/beside/s/<id>/api/remote.mux`
   // so multi-server switching inside an iOS Home Screen PWA never crosses origins.
   const endpointProto = new URL(ctx.webServer.getOrigin()).protocol
-  let peersLoaded = false
-  const peers = new Map() // id -> { id, root, label, target, dispose }
+  let peersLoad
+  let peerWrites = Promise.resolve()
+  let peersDisposed = false
+  let peers = new Map() // Last committed directory, shared by GET and both proxy handlers.
+  const peerRoutes = new Map() // Includes inactive routes reserved by the current write.
 
-  function mountPeer(rawRoot, rawLabel) {
+  function peerRecord(rawRoot, rawLabel) {
     const target = parsePeerTarget(rawRoot)
     const label = typeof rawLabel === 'string' && rawLabel.trim()
       ? rawLabel.trim().slice(0, 80)
       : target.authority
-    const existing = peers.get(target.id)
-    if (existing) {
-      existing.label = label
-      return existing
-    }
+    return { ...target, label }
+  }
+
+  function mountPeer(target) {
+    if (peerRoutes.has(target.id)) return
     const prefix = `/beside/s/${target.id}`
-    const releaseHttp = ctx.webServer.register({
+    let selectedTransport
+    const upstream = () => (selectedTransport ??= resolvePeerTransport(target))
+    const releaseHttp = routes.register({
       kind: 'prefix',
       path: prefix,
       auth: 'required',
-      handler: (req, res) => proxyHttp(req, res, target, prefix, endpointProto),
+      handler: async (req, res) => {
+        if (!peers.has(target.id)) return sendJson(res, 404, { error: 'peer-not-found' })
+        const peer = await upstream()
+        if (!res.destroyed) await proxyHttp(req, res, peer, prefix, endpointProto)
+      },
     })
-    const releaseUpgrade = typeof ctx.webServer.registerUpgrade === 'function'
-      ? ctx.webServer.registerUpgrade({
+    let releaseUpgrade
+    const dispose = () => {
+      try { releaseHttp?.() } catch { /* Already disposed. */ }
+      try { releaseUpgrade?.() } catch { /* Already disposed. */ }
+    }
+    peerRoutes.set(target.id, dispose)
+    try {
+      releaseUpgrade = routes.registerUpgrade({
         path: `${prefix}/api/remote.mux`,
         auth: 'required',
-        handler: (req, socket, head) => proxyUpgrade(req, socket, head, target, prefix, endpointProto),
+        handler: async (req, socket, head) => {
+          if (!peers.has(target.id)) return socket.destroy()
+          const peer = await upstream()
+          if (!socket.destroyed) proxyUpgrade(req, socket, head, peer, prefix, endpointProto)
+        },
       })
-      : () => {}
-    const entry = {
-      id: target.id,
-      root: target.root,
-      label,
-      target,
-      dispose: () => {
-        try { releaseHttp?.() } catch { /* Already disposed. */ }
-        try { releaseUpgrade?.() } catch { /* Already disposed. */ }
-      },
+    } catch (error) {
+      dispose()
+      peerRoutes.delete(target.id)
+      throw error
     }
-    peers.set(target.id, entry)
-    return entry
   }
 
-  function unmountPeer(rootOrId) {
-    for (const [id, entry] of peers) {
-      if (id === rootOrId || entry.root === rootOrId) {
-        entry.dispose()
-        peers.delete(id)
-        return true
+  function releaseUnusedPeerRoutes() {
+    for (const [id, dispose] of peerRoutes) {
+      if (!peers.has(id)) {
+        dispose()
+        peerRoutes.delete(id)
       }
     }
-    return false
   }
 
   function serializedPeers() {
@@ -440,18 +447,67 @@ export function apply(ctx, config = {}) {
     }))
   }
 
-  async function ensurePeersLoaded() {
-    if (peersLoaded) return
-    peersLoaded = true
-    const stored = await loadPeers(peersStoragePath)
-    for (const row of stored) {
-      try { mountPeer(row.root, row.label) } catch (error) { ctx.logger?.warn?.(error) }
+  function ensurePeersLoaded() {
+    return peersLoad ??= loadPeers(peersStoragePath).then(stored => {
+      if (peersDisposed) return
+      for (const row of stored) {
+        try {
+          const entry = peerRecord(row.root, row.label)
+          mountPeer(entry)
+          peers.set(entry.id, entry)
+        } catch (error) { ctx.logger?.warn?.(error) }
+      }
+    })
+  }
+
+  async function updatePeers(body, res) {
+    if (peersDisposed) return sendJson(res, 503, { error: 'peer-registry-unavailable' })
+    const next = new Map(peers)
+    function upsert(root, label) {
+      const entry = peerRecord(root, label)
+      next.set(entry.id, entry)
     }
+    try {
+      if (body?.action === 'add') {
+        upsert(body.url, body.label)
+      } else if (body?.action === 'rename') {
+        const entry = peerRecord(body.root, body.label)
+        if (!next.has(entry.id)) return sendJson(res, 404, { error: 'peer-not-found' })
+        next.set(entry.id, entry)
+      } else if (body?.action === 'remove') {
+        const id = body.root ? parsePeerTarget(body.root).id : body.id
+        if (typeof id !== 'string' || !id) return sendJson(res, 400, { error: 'invalid-peer' })
+        next.delete(id)
+      } else if (body?.action === 'sync' && Array.isArray(body.peers)) {
+        for (const row of body.peers.slice(0, 32)) {
+          if (typeof row?.root !== 'string') continue
+          try { upsert(row.root, row.label) } catch { /* Ignore malformed entries from older clients. */ }
+        }
+      } else {
+        return sendJson(res, 400, { error: 'invalid-action' })
+      }
+    } catch (error) {
+      return sendJson(res, 400, { error: 'invalid-peer', detail: String(error?.message || error) })
+    }
+    try {
+      for (const entry of next.values()) mountPeer(entry)
+      await savePeers(peersStoragePath, [...next.values()])
+      if (peersDisposed) return sendJson(res, 503, { error: 'peer-registry-unavailable' })
+      peers = next
+    } catch (error) {
+      ctx.logger?.warn?.(error)
+      return sendJson(res, 500, { error: 'peer-update-failed' })
+    } finally {
+      releaseUnusedPeerRoutes()
+    }
+    sendJson(res, 200, { peers: serializedPeers() })
   }
 
   ctx.effect(() => () => {
-    for (const entry of peers.values()) entry.dispose()
+    peersDisposed = true
     peers.clear()
+    releaseUnusedPeerRoutes()
+    return peerWrites
   }, 'beside: peer proxies')
   let configCustom = null
   try {
@@ -460,14 +516,12 @@ export function apply(ctx, config = {}) {
     ctx.logger?.warn?.(error)
   }
   let savedCustom = null
-  let savedLoaded = false
+  let savedLoad
   let customQrUrl
   let customQrCode = null
 
-  async function ensureCustomLoaded() {
-    if (savedLoaded) return
-    savedLoaded = true
-    savedCustom = await loadCustomAddress(storagePath)
+  function ensureCustomLoaded() {
+    return savedLoad ??= loadCustomAddress(storagePath).then(entry => { savedCustom = entry })
   }
 
   function effectiveCustom() {
@@ -522,6 +576,7 @@ export function apply(ctx, config = {}) {
     const patchConfig = await patchConfigManager.readStatus(isAuthorityLiveTrusted)
     return {
       ...current,
+      ...(routes.legacy ? { loginMode: 'launch-link' } : {}),
       joinCode,
       customAddress: customAddressState(),
       pairedDevices: pairedDevices.list(),
@@ -530,41 +585,43 @@ export function apply(ctx, config = {}) {
     }
   }
 
-  ctx.effect(() => ctx.webServer.register(pairingEntry), 'beside: phone entry')
-  ctx.effect(() => ctx.webServer.register({
+  function arrivalAuthorities(webApp) {
+    const state = bridge.state()
+    const local = state.addresses.map(entry => new URL(`${state.protocol}//${entry.host}:${state.port}`).host)
+    const custom = customAddressState()
+    const advertised = webApp?.getAdvertisedUrl()
+    const hosts = [...local, new URL(ctx.webServer.getOrigin()).host]
+    if (advertised) hosts.push(new URL(advertised).host)
+    const trusted = hosts.filter(isAuthorityLiveTrusted)
+    if (custom?.trusted) trusted.push(custom.authority.toLowerCase())
+    return trusted
+  }
+  ctx.effect(() => routes.register(pairingEntry), 'beside: phone entry')
+  ctx.effect(() => routes.register({
     kind: 'exact', path: '/beside/arrive', auth: 'anonymous',
     resource: async () => new Response(arrivalPage, { headers: { ...pageHeaders, 'Content-Type': 'text/html; charset=utf-8' } }),
-  }), 'beside: server navigation')
-  ctx.inject(['webApp', 'webServer'], scope => {
-    const authorities = () => {
-      const state = bridge.state()
-      const local = state.addresses.map(entry => new URL(`${state.protocol}//${entry.host}:${state.port}`).host)
-      const custom = customAddressState()
-      const extra = custom?.trusted ? [custom.authority.toLowerCase()] : []
-      return [
-        ...local,
-        ...extra,
-        new URL(scope.webServer.getOrigin()).host,
-        new URL(scope.webApp.getAdvertisedUrl()).host,
-      ]
-    }
-    scope.on('webserver/request', serveArrival(authorities))
+  }, req => isPublishedNavigation(req, () => arrivalAuthorities(ctx.get?.('webApp')))), 'beside: server navigation')
+  if (!routes.legacy) ctx.inject(['webApp', 'webServer'], scope => {
+    scope.on('webserver/request', serveArrival(() => arrivalAuthorities(scope.webApp)))
   })
+  const switcherCsp = `${pageHeaders['Content-Security-Policy']}; connect-src 'self'; manifest-src 'self'`
+    .replace('img-src blob:', "img-src 'self' blob:")
   for (const [path, file, type] of [
     ['/beside/servers', 'switcher.html', 'text/html'],
     ['/beside/switcher.js', 'switcher.js', 'text/javascript'],
   ]) {
-    ctx.effect(() => ctx.webServer.register({
+    ctx.effect(() => routes.register({
       kind: 'exact', path, auth: 'anonymous',
       resource: async () => new Response(await readFile(new URL(file, import.meta.url)), {
         headers: {
           ...pageHeaders,
+          ...(file === 'switcher.html' ? { 'Content-Security-Policy': switcherCsp } : {}),
           'Content-Type': type + '; charset=utf-8',
         },
       }),
     }), 'beside: ' + file)
   }
-  ctx.effect(() => ctx.webServer.register({
+  ctx.effect(() => routes.register({
     kind: 'exact', path: '/beside/jsqr.js', auth: 'anonymous',
     resource: async () => new Response(await readFile(JSQR_URL), {
       headers: {
@@ -575,7 +632,7 @@ export function apply(ctx, config = {}) {
       },
     }),
   }), 'beside: jsqr decoder')
-  ctx.effect(() => ctx.webServer.register({
+  ctx.effect(() => routes.register({
     kind: 'exact',
     path: '/beside/state',
     auth: 'required',
@@ -584,7 +641,7 @@ export function apply(ctx, config = {}) {
       return Response.json(await buildStatePayload(), { headers: { 'Cache-Control': 'no-store' } })
     },
   }), 'beside: published addresses')
-  ctx.effect(() => ctx.webServer.register({
+  ctx.effect(() => routes.register({
     kind: 'exact',
     path: '/beside/custom-address',
     auth: 'required',
@@ -619,12 +676,62 @@ export function apply(ctx, config = {}) {
       sendJson(res, 200, await buildStatePayload())
     },
   }), 'beside: custom remote address')
-  ctx.effect(() => ctx.webServer.register({
+  ctx.effect(() => {
+    const lifetime = new AbortController()
+    let activeProbe
+    const unregister = routes.register({
+      kind: 'exact',
+      path: '/beside/custom-address/test',
+      auth: 'required',
+      handler: async (req, res) => {
+        if (req.method !== 'POST') {
+          sendJson(res, 405, { error: 'method-not-allowed' }, { Allow: 'POST' })
+          return
+        }
+        if (!isLocalDesktopRequest(req) || !req.socket?.remoteAddress) {
+          sendJson(res, 403, { error: 'desktop-only' })
+          return
+        }
+        await ensureCustomLoaded()
+        const entry = effectiveCustom()?.entry
+        if (!entry) {
+          sendJson(res, 409, { error: 'no-address' })
+          return
+        }
+        const { root, protocol, hostname, port } = entry
+        if (!isTrustedAddress(ctx, protocol, hostname, port)) {
+          sendJson(res, 200, { root, kind: 'untrusted' })
+          return
+        }
+        if (activeProbe && activeProbe.root !== root) {
+          sendJson(res, 409, { error: 'test-in-progress' })
+          return
+        }
+        activeProbe ??= {
+          root,
+          pending: probeCustomAddress(root, { signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(8000)]) })
+            .finally(() => { activeProbe = undefined }),
+        }
+        let result
+        try { result = await activeProbe.pending } catch {
+          sendJson(res, 503, { error: 'test-unavailable' })
+          return
+        }
+        sendJson(res, 200, { root, ...result })
+      },
+    })
+    return () => {
+      lifetime.abort()
+      unregister()
+    }
+  }, 'beside: test remote address')
+  ctx.effect(() => routes.register({
     kind: 'exact',
     path: '/beside/peers',
     auth: 'required',
     handler: async (req, res) => {
       await ensurePeersLoaded()
+      if (peersDisposed) return sendJson(res, 503, { error: 'peer-registry-unavailable' })
       if (req.method === 'GET') {
         sendJson(res, 200, { peers: serializedPeers() })
         return
@@ -640,39 +747,12 @@ export function apply(ctx, config = {}) {
         sendJson(res, error?.code === 'BODY_TOO_LARGE' ? 413 : 400, { error: 'invalid-json' })
         return
       }
-      const action = body?.action
-      try {
-        if (action === 'add') {
-          mountPeer(body.url, body.label)
-        } else if (action === 'rename') {
-          const target = parsePeerTarget(body.root)
-          const existing = peers.get(target.id)
-          if (!existing) {
-            sendJson(res, 404, { error: 'peer-not-found' })
-            return
-          }
-          const cleaned = typeof body.label === 'string' ? body.label.trim().slice(0, 80) : ''
-          existing.label = cleaned || target.authority
-        } else if (action === 'remove') {
-          unmountPeer(body.root || body.id)
-        } else if (action === 'sync' && Array.isArray(body.peers)) {
-          for (const row of body.peers.slice(0, 32)) {
-            if (typeof row?.root !== 'string') continue
-            try { mountPeer(row.root, row.label) } catch { /* Ignore malformed entries. */ }
-          }
-        } else {
-          sendJson(res, 400, { error: 'invalid-action' })
-          return
-        }
-        await savePeers(peersStoragePath, serializedPeers())
-      } catch (error) {
-        sendJson(res, 400, { error: 'invalid-peer', detail: String(error?.message || error) })
-        return
-      }
-      sendJson(res, 200, { peers: serializedPeers() })
+      const write = peerWrites.then(() => updatePeers(body, res))
+      peerWrites = write.catch(() => {})
+      await write
     },
   }), 'beside: peer registry')
-  ctx.effect(() => ctx.webServer.register({
+  ctx.effect(() => routes.register({
     kind: 'exact',
     path: '/beside/device-checkin',
     auth: 'required',
@@ -688,7 +768,7 @@ export function apply(ctx, config = {}) {
         body = {}
       }
       try {
-        await pairedDevices.recordCheckin(req, body, endpointProto)
+        await pairedDevices.recordCheckin(req, body, endpointProto, routes.legacy)
       } catch (error) {
         ctx.logger?.warn?.(error)
         sendJson(res, 500, { error: 'checkin-failed' })
@@ -697,7 +777,7 @@ export function apply(ctx, config = {}) {
       sendJson(res, 200, { ok: true })
     },
   }), 'beside: paired device checkin')
-  ctx.effect(() => ctx.webServer.register({
+  ctx.effect(() => routes.register({
     kind: 'exact',
     path: '/beside/paired-devices',
     auth: 'required',
@@ -757,7 +837,7 @@ export function apply(ctx, config = {}) {
       sendJson(res, 200, { devices })
     },
   }), 'beside: paired devices')
-  ctx.effect(() => ctx.webServer.register({
+  ctx.effect(() => routes.register({
     kind: 'exact',
     path: '/beside/trusted-hosts',
     auth: 'required',

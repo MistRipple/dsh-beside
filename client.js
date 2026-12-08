@@ -23,6 +23,25 @@ window.__ModuleLoader__.load({
       currentServer: 'Current server',
       subtitle: 'Open the sessions on this computer from your phone over local Wi-Fi or a remote address.',
       loading: 'Checking addresses…',
+      'launchLink.subtitle': 'Open a saved phone session or find out how to sign in for the first time.',
+      'launchLink.qrTitle': 'Reopen on a signed-in phone',
+      'launchLink.remoteQrTitle': 'Reopen on a signed-in phone',
+      'launchLink.qrHint': 'Scan in the phone browser already signed in at this local address.',
+      'launchLink.remoteQrHint': 'Scan in the phone browser already signed in at this remote address.',
+      'launchLink.pendingTrustHint': 'Add a local address below and restart DSH to make the address available to your phone.',
+      'launchLink.remoteUntrustedHint': 'Add {authority} to connection.trustedHosts in this profile and restart DSH to enable this address.',
+      'launchLink.trustAddedNotice': 'Address added. Restart DSH to apply the change.',
+      'launchLink.pairedTitle': 'Phone browsers',
+      'launchLink.pairedEmpty': 'Signed-in phone browsers appear here when they open DSH.',
+      'launchLink.pairedIdle': 'Signed in',
+      'launchLink.pairedAt': 'Signed in {time}',
+      'launchLink.pairedNote': 'Removing an entry clears its activity record. To sign out, clear DSH site data on that phone.',
+      launchSignInTitle: 'Sign in on a new phone',
+      launchDesktopSignIn: 'If Desktop provides no private startup link for this instance, use a DSH release with device pairing to sign in a new phone.',
+      launchWebSignIn: 'For a Web instance, open the private link printed by dsh web on your own phone. If it points to localhost, configure --public-url with a trusted HTTPS address your phone can reach.',
+      launchPrivateHint: 'The private startup link grants owner access. Keep it private. Once sessions open, bookmark the clean address or add it to your Home Screen.',
+      launchBookmarkHint: 'For later visits, use the same browser, protocol, hostname and port you used to sign in.',
+      remoteTestLaunchLink: 'DSH responded in {ms} ms. Initial sign-in requires its private Web startup link.',
       retry: 'Retry',
       readFailed: 'Could not load the current addresses. Check the connection and retry.',
       readFailedHttp: 'Could not load the current addresses (HTTP {status}).',
@@ -76,6 +95,21 @@ window.__ModuleLoader__.load({
       remoteUntrustedHint: 'Add {authority} to connection.trustedHosts in this profile and restart DSH to enable QR pairing and switching.',
       remoteInvalid: 'Enter a clean HTTP or HTTPS URL without credentials, query parameters, or fragments.',
       remoteSaveFailed: 'Could not save the remote address. Check the connection and try again.',
+      remoteTest: 'Test connection',
+      remoteTesting: 'Testing…',
+      remoteTestScope: 'This computer checks the configured address.',
+      remoteTestDsh: 'DSH responded in {ms} ms. Try opening this address on your phone using mobile data.',
+      remoteTestAccess: 'Cloudflare Access responded in {ms} ms. Sign in to check the DSH connection.',
+      remoteTestOpen: 'Open in browser',
+      remoteTestTunnel: 'Cloudflare reports error 1033. Check that cloudflared is running and connected.',
+      remoteTestTimeout: 'The address did not respond within 8 seconds.',
+      remoteTestNetwork: 'This computer could not connect. Check the address, network, and HTTPS certificate.',
+      remoteTestRedirect: 'The address returned HTTP {status} and redirected elsewhere. Check the configured URL.',
+      remoteTestOther: 'The address responded with HTTP {status}. Check that the proxy routes to DSH.',
+      remoteTestHttp: 'The address returned HTTP {status}. Check the proxy and its local forwarding target.',
+      remoteTestUntrusted: 'Add this hostname to trustedHosts before testing.',
+      remoteTestFailed: 'Could not run the test. Try again.',
+      remoteTestRestart: 'Reload DSH to enable the connection test.',
       remoteRestartNeeded: 'Restart DSH Desktop once to activate the new remote-address endpoint.',
       remoteFromConfig: 'Loaded from profile config (cordis.patch.yml). Saving here overrides it for this profile.',
       remoteGuideToggle: 'Need a fixed remote address? View setup tip',
@@ -85,6 +119,7 @@ window.__ModuleLoader__.load({
       pairedTitle: 'Paired devices',
       pairedEmpty: 'No paired devices recorded yet. Once a paired phone opens DSH, it appears here automatically.',
       pairedActive: 'Active',
+      pairedAwaiting: 'Awaiting device',
       pairedIdle: 'Paired',
       pairedExpired: 'Expired',
       pairedPwa: 'Home Screen App',
@@ -102,7 +137,7 @@ window.__ModuleLoader__.load({
       pairedCancel: 'Cancel',
       pairedClearExpired: 'Clear expired',
       pairedPlaceholder: 'e.g. My iPhone',
-      pairedNote: 'Sessions last 30 days. Removing an entry clears this list only; to sign out a phone early, clear its site data.',
+      pairedNote: 'Pairing again from the same browser or Home Screen App at the same address updates its entry. Sessions last 30 days. Removing an entry clears this list only; to sign out a phone early, clear its site data.',
       trustAutoSetup: 'One-click setup',
       trustAutoSetupBusy: 'Writing…',
       trustOneClickAdd: 'Add',
@@ -135,6 +170,25 @@ window.__ModuleLoader__.load({
       currentServer: '当前服务器',
       subtitle: '用手机扫码或通过远程地址访问本台电脑的 DSH 会话。',
       loading: '正在检查可用地址…',
+      'launchLink.subtitle': '在已登录的手机上打开会话，或查看首次登录方式。',
+      'launchLink.qrTitle': '在已登录的手机上打开',
+      'launchLink.remoteQrTitle': '在已登录的手机上打开',
+      'launchLink.qrHint': '使用已在此局域网地址登录的手机浏览器扫码打开。',
+      'launchLink.remoteQrHint': '使用已在此远程地址登录的手机浏览器扫码打开。',
+      'launchLink.pendingTrustHint': '添加下方局域网地址并重启 DSH，手机即可访问该地址。',
+      'launchLink.remoteUntrustedHint': '请将 {authority} 加入当前 profile 的 connection.trustedHosts 并重启 DSH，使此地址生效。',
+      'launchLink.trustAddedNotice': '已添加地址，重启 DSH 后生效。',
+      'launchLink.pairedTitle': '手机浏览器',
+      'launchLink.pairedEmpty': '已登录的手机浏览器打开 DSH 后会出现在这里。',
+      'launchLink.pairedIdle': '已登录',
+      'launchLink.pairedAt': '登录于 {time}',
+      'launchLink.pairedNote': '移除条目仅清除此处的活动记录。要退出登录，请在对应手机上清除 DSH 站点数据。',
+      launchSignInTitle: '在新手机上登录',
+      launchDesktopSignIn: '如果桌面端未提供此实例的私密启动链接，请使用支持设备配对的 DSH 版本来登录新手机。',
+      launchWebSignIn: '对于 Web 实例，请在自己的手机上打开 dsh web 启动时打印的私密链接。如果链接指向 localhost，请用 --public-url 设置手机可访问且受信任的 HTTPS 地址。',
+      launchPrivateHint: '私密启动链接授予所有者权限，请妥善保管。进入会话后，可收藏不含凭据的地址或将其添加到主屏幕。',
+      launchBookmarkHint: '再次访问时，请使用登录时的浏览器、协议、主机名和端口。',
+      remoteTestLaunchLink: 'DSH 已响应（{ms} 毫秒）。首次登录需要 Web 服务的私密启动链接。',
       retry: '重试',
       readFailed: '无法读取当前地址，请检查连接后重试。',
       readFailedHttp: '无法读取当前地址（HTTP {status}）。',
@@ -188,6 +242,21 @@ window.__ModuleLoader__.load({
       remoteUntrustedHint: '请将 {authority} 加入当前 profile 的 connection.trustedHosts 并重启 DSH，生效后即可扫码配对与跨机切换。',
       remoteInvalid: '请输入干净的 HTTP 或 HTTPS 地址（不要包含账号密码、查询参数或片段）。',
       remoteSaveFailed: '保存远程地址失败，请检查连接后重试。',
+      remoteTest: '测试连接',
+      remoteTesting: '测试中…',
+      remoteTestScope: '从这台电脑测试当前配置的地址。',
+      remoteTestDsh: 'DSH 已响应（{ms} 毫秒）。可用手机流量打开此地址，确认外网也能访问。',
+      remoteTestAccess: 'Cloudflare Access 已响应（{ms} 毫秒）。请登录后确认能否进入 DSH。',
+      remoteTestOpen: '在浏览器打开',
+      remoteTestTunnel: 'Cloudflare 返回 1033。请检查 cloudflared 是否在线。',
+      remoteTestTimeout: '等待 8 秒后，远程地址仍未响应。',
+      remoteTestNetwork: '这台电脑无法连接远程地址。请检查地址、网络和 HTTPS 证书。',
+      remoteTestRedirect: '地址返回 HTTP {status} 并跳转到了其他位置。请检查配置的地址。',
+      remoteTestOther: '地址返回 HTTP {status}。请确认代理的目标是 DSH。',
+      remoteTestHttp: '地址返回 HTTP {status}。请检查代理和本机转发目标。',
+      remoteTestUntrusted: '请先将此域名加入 trustedHosts，再测试连接。',
+      remoteTestFailed: '无法执行测试，请重试。',
+      remoteTestRestart: '请重新加载 DSH 以启用连接测试。',
       remoteRestartNeeded: '请先重启一次桌面 DSH 以加载新版后端接口，再保存远程地址。',
       remoteFromConfig: '当前地址来自 profile 配置（cordis.patch.yml）；在此保存将覆盖该值。',
       remoteGuideToggle: '如何配置固定远程地址？查看参考',
@@ -197,6 +266,7 @@ window.__ModuleLoader__.load({
       pairedTitle: '已配对设备',
       pairedEmpty: '暂未记录已配对设备。已配对的手机打开或刷新一次 DSH 后会自动出现在这里。',
       pairedActive: '在线',
+      pairedAwaiting: '等设备连接',
       pairedIdle: '已配对',
       pairedExpired: '已过期',
       pairedPwa: '主屏幕 App',
@@ -214,7 +284,7 @@ window.__ModuleLoader__.load({
       pairedCancel: '取消',
       pairedClearExpired: '清理已过期',
       pairedPlaceholder: '例如：我的 iPhone',
-      pairedNote: '会话有效期 30 天；移除仅清理此处记录，如需提前退出请在对应手机清除站点数据。',
+      pairedNote: '同一浏览器或主屏幕 App 在同一地址重新配对会更新原记录。会话有效期 30 天；移除仅清理此处记录，如需提前退出请在对应手机清除站点数据。',
       trustAutoSetup: '一键补齐配置',
       trustAutoSetupBusy: '正在写入…',
       trustOneClickAdd: '加入',
@@ -257,7 +327,7 @@ window.__ModuleLoader__.load({
     }
 
     function activeProxyPeerId(loc = globalThis.location) {
-      const match = String(loc?.pathname ?? '').match(/^\/beside\/s\/(s-[a-z0-9]+)(?:\/|$)/i)
+      const match = String(loc?.pathname ?? '').match(/\/beside\/s\/(s-[0-9a-f]{10})(?:\/|$)/)
       return match ? match[1] : null
     }
 
@@ -279,8 +349,11 @@ window.__ModuleLoader__.load({
     }
 
     function switcherHref() {
-      if (activeProxyPeerId(globalThis.location)) {
-        return new URL('/beside/servers', globalThis.location.origin).href
+      const loc = globalThis.location
+      const peerId = activeProxyPeerId(loc)
+      if (peerId) {
+        const prefix = loc.pathname.slice(0, loc.pathname.indexOf(`/beside/s/${peerId}`))
+        return new URL(`${prefix}/beside/servers`, loc.origin).href
       }
       return new URL('beside/servers', document.baseURI).href
     }
@@ -944,6 +1017,11 @@ window.__ModuleLoader__.load({
       }
       .beside .beside-error { color: var(--dsw-alias-state-error-primary); font-size: 12.5px; line-height: 18px; }
       .beside .beside-notice { padding: 10px 16px; border-top: 0.5px solid var(--dsw-alias-border-l2); }
+      .beside .beside-remote-actions { flex-wrap: wrap; max-width: 100%; }
+      .beside .beside-remote-result:not(:empty) { margin-top: 4px; }
+      .beside .beside-remote-result[data-tone='ready'] { color: var(--dsw-alias-state-success-primary); }
+      .beside .beside-remote-result[data-tone='warn'] { color: var(--dsw-alias-state-warn-label, var(--dsw-alias-state-warn-primary)); }
+      .beside .beside-remote-open { color: var(--dsw-alias-state-business-primary); text-decoration: underline; }
 
       @container (max-width: 520px) {
         .beside .beside-hero { grid-template-columns: 1fr; justify-items: start; gap: 14px; }
@@ -1125,6 +1203,47 @@ window.__ModuleLoader__.load({
       }
     }
 
+    const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
+    function randomInstallationId() {
+      const crypto = globalThis.crypto
+      if (typeof crypto?.randomUUID === 'function') return crypto.randomUUID()
+      // Non-HTTPS LAN origins can use getRandomValues even without randomUUID.
+      if (typeof crypto?.getRandomValues !== 'function') return undefined
+      const bytes = crypto.getRandomValues(new Uint8Array(16))
+      bytes[6] = (bytes[6] & 0x0f) | 0x40
+      bytes[8] = (bytes[8] & 0x3f) | 0x80
+      const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+      return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+    }
+
+    // Local identity for the paired-device list, scoped to the check-in's app root.
+    async function checkinInstallationId() {
+      try {
+        const key = `beside.device.installation.v1:${apiUrl('.')}`
+        const storage = globalThis.localStorage
+        const read = () => {
+          const value = storage.getItem(key)
+          return UUID_V4.test(value) ? value : undefined
+        }
+        const saved = read()
+        if (saved) return saved
+        const candidate = randomInstallationId()
+        if (!candidate) return undefined
+        const store = () => {
+          // On HTTP there is no Web Locks API. Recheck for another tab's write.
+          const existing = read()
+          if (existing) return existing
+          storage.setItem(key, candidate)
+          return read()
+        }
+        const locks = globalThis.navigator?.locks
+        return locks?.request ? await locks.request(key, store) : store()
+      } catch {
+        return undefined
+      }
+    }
+
     function HeaderServerSwitch({ t }) {
       const [target, setTarget] = React.useState(null)
       React.useLayoutEffect(() => {
@@ -1140,23 +1259,27 @@ window.__ModuleLoader__.load({
           globalThis.window?.matchMedia?.('(display-mode: standalone)')?.matches ||
           globalThis.navigator?.standalone,
         )
+        let mounted = true
         let lastCheckinAt = 0
-        const sendCheckin = () => {
+        const sendCheckin = async () => {
           if (typeof globalThis.fetch !== 'function') return
           const nowTs = Date.now()
           if (nowTs - lastCheckinAt < 60_000) return
           lastCheckinAt = nowTs
-          void globalThis.fetch(apiUrl('beside/device-checkin'), {
+          const url = apiUrl('beside/device-checkin')
+          const installationId = await checkinInstallationId()
+          if (!mounted) return
+          void globalThis.fetch(url, {
             method: 'POST',
             credentials: 'same-origin',
             cache: 'no-store',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ standalone: isStandalone() }),
+            body: JSON.stringify({ standalone: isStandalone(), installationId }),
           }).catch(() => {})
         }
-        sendCheckin()
+        void sendCheckin()
         const onVisibility = () => {
-          if (document.visibilityState === 'visible') sendCheckin()
+          if (document.visibilityState === 'visible') void sendCheckin()
         }
         document.addEventListener?.('visibilitychange', onVisibility)
         // The corner is a single DSH slot owned by the sidebar toggle. Share
@@ -1172,6 +1295,7 @@ window.__ModuleLoader__.load({
         })
         observer.observe(document.body, { childList: true, subtree: true })
         return () => {
+          mounted = false
           document.removeEventListener?.('visibilitychange', onVisibility)
           observer.disconnect()
           releaseGestures()
@@ -1207,6 +1331,14 @@ window.__ModuleLoader__.load({
         throw error
       }
       return data
+    }
+
+    async function testCustomAddress(signal) {
+      const response = await fetch(apiUrl('beside/custom-address/test'), {
+        method: 'POST', credentials: 'same-origin', cache: 'no-store', signal,
+      })
+      if (!response.ok) return { kind: response.status === 404 || response.status === 405 ? 'reload' : 'failed' }
+      return response.json()
     }
 
     async function mutatePairedDevices(payload) {
@@ -1585,6 +1717,7 @@ window.__ModuleLoader__.load({
       const [draft, setDraft] = React.useState('')
       const [busyId, setBusyId] = React.useState(null)
       const hasExpired = list.some(item => item.expired)
+      const checkedInCount = list.filter(item => item.source !== 'approval').length
 
       const formatDeviceTitle = (row) => {
         if (row.customLabel) return row.customLabel
@@ -1630,7 +1763,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'beside-section-head' },
           h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px' } },
             h('h2', null, t('pairedTitle')),
-            list.length > 0 && h('span', { className: 'beside-badge', 'data-tone': 'accent' }, String(list.length))),
+            list.length > 0 && h('span', { className: 'beside-badge', 'data-tone': 'accent' }, String(checkedInCount))),
           hasExpired && h(ControlButton, {
             variant: 'ghost',
             disabled: busyId !== null,
@@ -1642,15 +1775,17 @@ window.__ModuleLoader__.load({
               h('p', { className: 'beside-muted' }, t('pairedEmpty')))
             : list.map(row => {
               const title = formatDeviceTitle(row)
-              const tone = row.expired ? 'error' : row.active ? 'ready' : undefined
-              const statusText = row.expired ? t('pairedExpired') : row.active ? t('pairedActive') : t('pairedIdle')
+              const approval = row.source === 'approval'
+              const active = row.active && !row.expired && !approval
+              const tone = row.expired ? 'error' : active ? 'ready' : undefined
+              const status = row.expired ? 'pairedExpired' : approval ? 'pairedAwaiting' : active ? 'pairedActive' : 'pairedIdle'
               const metaParts = []
               if (row.host) metaParts.push(row.host)
               if (row.sourceIp && !isLoopbackIp(row.sourceIp)) metaParts.push(row.sourceIp)
-              if (row.lastSeenAt && !row.expired) metaParts.push(t('pairedLastSeen').replace('{time}', formatRelativeTime(row.lastSeenAt, t)))
+              if (row.lastSeenAt && !row.expired && !approval) metaParts.push(t('pairedLastSeen').replace('{time}', formatRelativeTime(row.lastSeenAt, t)))
               const dateParts = []
               if (row.pairedAt) dateParts.push(t('pairedAt').replace('{time}', formatShortDate(row.pairedAt)))
-              if (row.expiresAt) dateParts.push(t('pairedExpires').replace('{time}', formatShortDate(row.expiresAt)))
+              if (row.expiresAt && !approval) dateParts.push(t('pairedExpires').replace('{time}', formatShortDate(row.expiresAt)))
 
               if (editingId === row.id) {
                 return h('form', {
@@ -1687,8 +1822,8 @@ window.__ModuleLoader__.load({
                   h('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } },
                     h('strong', { style: { fontSize: '13.5px', fontWeight: 500 } }, title),
                     h('span', { className: 'beside-badge', 'data-tone': tone },
-                      row.active && !row.expired && h('span', { className: 'beside-dot', 'aria-hidden': true }),
-                      statusText)),
+                      active && h('span', { className: 'beside-dot', 'aria-hidden': true }),
+                      t(status))),
                   metaParts.length > 0 && h('p', { className: 'beside-caption' }, metaParts.join(' · ')),
                   dateParts.length > 0 && h('p', { className: 'beside-caption' }, dateParts.join(' · '))),
                 h('div', { className: 'beside-row-actions' },
@@ -1727,10 +1862,46 @@ window.__ModuleLoader__.load({
       const [saving, setSaving] = React.useState(false)
       const [feedback, setFeedback] = React.useState(null)
       const [expanded, setExpanded] = React.useState(() => Boolean(custom && !custom.trusted))
+      const [testState, setTestState] = React.useState(null)
+      const testRequest = React.useRef(null)
+      const root = custom?.root
+      const test = testState?.root === root ? testState : null
 
       React.useEffect(() => {
-        setDraft(custom?.root ? custom.root.replace(/\/$/, '') : '')
-      }, [custom?.root])
+        setDraft(root ? root.replace(/\/$/, '') : '')
+        setTestState(null)
+        return () => {
+          testRequest.current?.abort()
+          testRequest.current = null
+        }
+      }, [root])
+
+      const runTest = async () => {
+        if (!root || testRequest.current) return
+        const request = new AbortController()
+        testRequest.current = request
+        setTestState({ root, kind: 'testing' })
+        try {
+          const result = await testCustomAddress(request.signal)
+          if (!request.signal.aborted) {
+            setTestState(result.root && result.root !== root ? null : { ...result, root })
+          }
+        } catch {
+          if (!request.signal.aborted) setTestState({ root, kind: 'failed' })
+        } finally {
+          if (testRequest.current === request) testRequest.current = null
+        }
+      }
+
+      const testCopy = {
+        testing: 'remoteTestScope', dsh: 'remoteTestDsh', 'launch-link': 'remoteTestLaunchLink', access: 'remoteTestAccess', 'tunnel-down': 'remoteTestTunnel',
+        timeout: 'remoteTestTimeout', 'network-error': 'remoteTestNetwork', redirect: 'remoteTestRedirect',
+        'other-page': 'remoteTestOther', 'http-error': 'remoteTestHttp', untrusted: 'remoteTestUntrusted', reload: 'remoteTestRestart',
+      }
+      const testTone = { dsh: 'ready', 'launch-link': 'ready', access: 'warn', untrusted: 'warn' }[test?.kind]
+      const testText = test && t(testCopy[test.kind] ?? 'remoteTestFailed')
+        .replace('{status}', String(test.httpStatus ?? ''))
+        .replace('{ms}', String(test.elapsedMs ?? ''))
 
       React.useEffect(() => {
         if (custom && !custom.trusted) setExpanded(true)
@@ -1777,10 +1948,19 @@ window.__ModuleLoader__.load({
               custom
                 ? h('div', { className: 'beside-addr', dir: 'ltr' }, custom.root.replace(/\/$/, ''))
                 : h('p', { className: 'beside-muted' }, t('remoteNotConfigured')),
-              h('p', { className: 'beside-caption' }, custom ? `${t('localTargetLabel')}: ${localTarget}` : t('remoteSubtitle'))),
-            h('div', { className: 'beside-row-actions' },
+              h('p', { className: 'beside-caption' }, custom ? `${t('localTargetLabel')}: ${localTarget}` : t('remoteSubtitle')),
+              h('p', {
+                className: `beside-remote-result ${test && !testTone && test.kind !== 'testing' ? 'beside-error' : 'beside-caption'}`,
+                'data-tone': testTone, role: 'status', 'aria-atomic': true,
+              }, testText, test?.kind === 'access' && h(React.Fragment, null, ' ',
+                h('a', { className: 'beside-remote-open', href: root, target: '_blank', rel: 'noopener noreferrer' }, t('remoteTestOpen'))))),
+            h('div', { className: 'beside-row-actions beside-remote-actions' },
+              custom && h(ControlButton, {
+                disabled: saving || test?.kind === 'testing',
+                onClick: () => void runTest(),
+              }, test?.kind === 'testing' ? t('remoteTesting') : t('remoteTest')),
               h(ControlButton, {
-                variant: expanded ? 'ghost' : 'default',
+                variant: custom || expanded ? 'ghost' : 'default',
                 onClick: () => setExpanded((prev) => !prev),
               }, expanded ? t('remoteCollapse') : t('remoteConfigure')))),
           expanded && h(React.Fragment, null,
@@ -1879,10 +2059,25 @@ window.__ModuleLoader__.load({
         h('div', { className: 'beside-card' }, content))
     }
 
+    function LaunchLinkInstructions({ t }) {
+      return h('section', { className: 'beside-section' },
+        h('div', { className: 'beside-section-head' }, h('h2', null, t('launchSignInTitle'))),
+        h('div', { className: 'beside-card beside-card-pad', style: { display: 'grid', gap: '8px' } },
+          DESKTOP && h('p', { className: 'beside-muted' }, t('launchDesktopSignIn')),
+          h('p', { className: 'beside-muted' }, t('launchWebSignIn')),
+          h('p', { className: 'beside-caption' }, t('launchPrivateHint')),
+          h('p', { className: 'beside-caption' }, t('launchBookmarkHint'))))
+    }
+
     function BesidePanel(props) {
-      const t = props.t ?? fallbackTranslate
       const embedded = Boolean(props.embedded)
       const [state, setState] = React.useState(null)
+      const launchLink = state?.loginMode === 'launch-link'
+      const translate = props.t ?? fallbackTranslate
+      const t = launchLink ? (key) => {
+        const variant = `launchLink.${key}`
+        return translate(Object.hasOwn(EN, variant) ? variant : key)
+      } : translate
       const [error, setError] = React.useState(null)
       const [busy, setBusy] = React.useState(true)
       const [remoteConnection, setRemoteConnection] = React.useState(props.remoteConnection ?? null)
@@ -1946,19 +2141,24 @@ window.__ModuleLoader__.load({
         setState((prev) => prev ? { ...prev, pairedDevices: devices } : prev)
       }, [])
 
-      const hasPairedDevices = Boolean(state?.pairedDevices?.length > 0)
+      const devices = launchLink && Array.isArray(state.pairedDevices)
+        ? state.pairedDevices.filter(row => row.source !== 'approval')
+        : state?.pairedDevices
+      const hasPairedDevices = Boolean(devices?.length > 0)
+      const showPairing = state ? !launchLink : Boolean(remoteConnection)
 
       const body = h('div', { className: 'beside-stack' },
         embedded && h('div', { className: 'beside-section-head' },
           h('h2', null, t('addressesTitle')),
           h('div', { className: 'beside-head-actions' }, statusPill, refreshAction)),
         !DESKTOP && h(ServerSwitch, { t }),
+        launchLink && h(LaunchLinkInstructions, { t }),
         addressContent,
-        DESKTOP && props.approval ? h(props.approval, { remoteConnection, t, onApproved: handleApproved }) : null,
-        DESKTOP && state && h(PairedDevicesSection, { devices: state.pairedDevices, onDevicesChange: handlePairedChange, t }),
+        DESKTOP && showPairing && props.approval ? h(props.approval, { remoteConnection, t, onApproved: handleApproved }) : null,
+        DESKTOP && state && h(PairedDevicesSection, { devices, onDevicesChange: handlePairedChange, t }),
         DESKTOP && state && h(CustomAddressSection, { state, onStateChange: setState, t }),
         DESKTOP && state && h(TrustedHostsSection, { state, onStateChange: setState, t }),
-        h(StepsGroup, { t, canReview: DESKTOP && Boolean(remoteConnection), collapsible: hasPairedDevices }))
+        showPairing && h(StepsGroup, { t, canReview: DESKTOP && Boolean(remoteConnection), collapsible: hasPairedDevices }))
 
       if (embedded) {
         return h('div', { className: 'beside beside-embedded' }, h('style', null, styles), body)

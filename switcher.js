@@ -10,7 +10,7 @@ export function serverRoot(input) {
   const raw = String(input ?? '').trim()
   if (!/^https?:\/\//i.test(raw) || /[?#\\\s]/u.test(raw)) throw new Error('address')
   const url = new URL(raw)
-  if (url.username || url.password) throw new Error('address')
+  if (url.username || url.password || url.hostname === '0.0.0.0' || url.hostname === '[::]') throw new Error('address')
   url.pathname = url.pathname.replace(/\/+$/, '').replace(/\/beside(?:\/(?:servers|arrive))?$/i, '') + '/'
   return url.href
 }
@@ -19,6 +19,73 @@ export function switchTarget(root, home) {
   const url = new URL('beside/arrive', root)
   url.hash = new URLSearchParams({ open: home }).toString()
   return url.href
+}
+
+export function peerSwitchUrl(root, proxyPath) {
+  if (typeof proxyPath !== 'string' || !/^\/beside\/s\/s-[0-9a-f]{10}\/$/.test(proxyPath)) return null
+  return new URL(proxyPath.slice(1), root).href
+}
+
+async function readProbePreview(body) {
+  if (!body) return ''
+  const reader = body.getReader()
+  const decoder = new TextDecoder()
+  let remaining = 64 * 1024
+  let text = ''
+  try {
+    while (remaining > 0) {
+      const { value, done } = await reader.read()
+      if (done) break
+      const chunk = value.subarray(0, remaining)
+      remaining -= chunk.byteLength
+      text += decoder.decode(chunk, { stream: true })
+    }
+    return text + decoder.decode()
+  } finally {
+    void reader.cancel().catch(() => {})
+    reader.releaseLock()
+  }
+}
+
+// The Host imports this classifier too. Keep the browser entry self-contained
+// so an already-running Host can serve an updated switcher from its existing route.
+export async function classifyProbeResponse(response) {
+  const { status } = response
+  const type = response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase()
+  if (type === 'text/html' && (status === 200 || status === 401)) {
+    const page = await readProbePreview(response.body)
+    if (/<dsh-device-pairing(?=[\s/>])/i.test(page)) return 'dsh'
+    if (status === 200 && (/\b(?:window|globalThis)\.__DSH_BOOT(?:_READY)?__\s*(?:\?\?)?=/.test(page) ||
+        /\bglobalThis\[(["'])__DSH_BOOT__\1\]\s*=/.test(page))) return 'dsh'
+  } else if (status === 401 && type === 'text/plain') {
+    const challenge = (await readProbePreview(response.body)).trim()
+    if (challenge === 'dsh web authentication required; reopen the URL printed by dsh web.') return 'launch-link'
+  } else if (status === 530) {
+    if (/\b(?:error\s+code\s*:?\s*|error\s+)1033\b/i.test(await readProbePreview(response.body))) return 'tunnel-down'
+  } else {
+    void response.body?.cancel().catch(() => {})
+  }
+  return response.ok ? 'other-page' : 'http-error'
+}
+
+export async function checkStandalonePeer(url, fetchImpl = fetch) {
+  try {
+    const response = await fetchImpl(url, {
+      credentials: 'same-origin', cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(8000),
+    })
+    try {
+      const blocked = response.headers.get('x-beside-peer-redirect')
+      if (blocked === 'access' || blocked === 'redirect') return blocked
+      if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) return 'redirect'
+      const kind = await classifyProbeResponse(response)
+      if (kind === 'launch-link') return kind
+      return kind === 'dsh' ? 'ready' : 'unreachable'
+    } finally {
+      if (!response.bodyUsed) void response.body?.cancel().catch(() => {})
+    }
+  } catch {
+    return 'unreachable'
+  }
 }
 
 export function formatHost(rootUrl) {
@@ -52,7 +119,7 @@ export function parseScannedServer(rawText) {
 const messages = {
   en: {
     title: 'DSH servers',
-    hint: 'Choose a server to open its native sessions. Each server pairs independently.',
+    hint: 'Choose a server to open its sessions. Each server manages its own sign-in.',
     close: 'Close and return to chat',
     thisHost: 'This host',
     currentHost: 'Active',
@@ -85,10 +152,16 @@ const messages = {
     invalid: 'Enter a clean HTTP or HTTPS address without credentials, query parameters, or fragments.',
     duplicate: 'This server is already in the list.',
     storage: 'The browser could not save your server list.',
+    peerSaveFailed: 'Could not save the change on this DSH server. Try again.',
+    switching: 'Connecting to {name}…',
+    switchUnavailable: 'Could not connect to {name} from this app. Check the server or try again.',
+    switchLaunchLink: 'To sign in to {name}, open the private startup URL from that DSH server directly on your phone.',
+    switchAccess: 'Could not switch to {name}. Its public address requires Cloudflare Access. To connect from your phone, open the Home Screen app for that HTTPS address.',
+    switchRedirect: '{name} redirects to another address. Check the saved server URL and use its final HTTPS address.',
   },
   zh: {
     title: 'DSH 服务器',
-    hint: '选择一台服务器进入它的原生对话，每台服务器独立配对与登录。',
+    hint: '选择服务器后即可进入它的对话。每台服务器都需要单独登录。',
     close: '关闭并返回对话',
     thisHost: '本机',
     currentHost: '当前',
@@ -121,6 +194,12 @@ const messages = {
     invalid: '请输入干净的 HTTP 或 HTTPS 地址，不要包含登录凭据、查询参数或片段。',
     duplicate: '这台服务器已在列表中。',
     storage: '浏览器无法保存服务器列表。',
+    peerSaveFailed: '未能在这台 DSH 服务器上保存更改，请重试。',
+    switching: '正在连接「{name}」…',
+    switchUnavailable: '当前 App 无法连接「{name}」。请检查服务器后重试。',
+    switchLaunchLink: '「{name}」需要先登录。请用手机直接打开这台 DSH 启动时生成的私有链接。',
+    switchAccess: '未切换到「{name}」。该公网地址需要 Cloudflare Access 授权。要让手机走公网，请从该 HTTPS 地址的主屏幕入口打开。',
+    switchRedirect: '「{name}」跳转到了另一个地址。请核对服务器地址，填写最终的 HTTPS 地址。',
   },
 }
 
@@ -322,6 +401,136 @@ async function decodeFileQr(file) {
   }
 }
 
+// Older versions cached both registered peers (with an id) and local bookmarks.
+// Only an explicit addition made for this directory may be retried on its host.
+export function createPeerDirectory({ root, read, write, request, onChange, onStorageError }) {
+  let tail = Promise.resolve()
+  let refreshing
+  const unsaved = new Map()
+  const pendingKey = `${directoryKey}.pending:${root}`
+
+  function readRows(key) {
+    if (unsaved.has(key)) return unsaved.get(key)
+    let raw
+    try { raw = read(key) } catch { onStorageError(); return [] }
+    try {
+      const rows = JSON.parse(raw || '[]')
+      return Array.isArray(rows) ? rows.filter(row => {
+        try { return typeof row?.label === 'string' && row.root !== root && serverRoot(row.root) === row.root }
+        catch { return false }
+      }) : []
+    } catch { return [] }
+  }
+
+  function entries() {
+    const pending = readRows(pendingKey)
+    const pendingRoots = new Set(pending.map(row => row.root))
+    return [...readRows(directoryKey).filter(row => !pendingRoots.has(row.root)), ...pending]
+  }
+
+  function save(key, rows, confirmed = false) {
+    try {
+      write(key, rows.length ? JSON.stringify(rows) : null)
+      unsaved.delete(key)
+    } catch {
+      // Keep the host's acknowledgement usable even when storage is unavailable.
+      if (confirmed) unsaved.set(key, rows)
+      onStorageError()
+      if (!confirmed) return false
+    }
+    return true
+  }
+
+  function accept(hostList) {
+    const registered = hostList.filter(row => row?.root && row.root !== root).map(row => ({
+      root: row.root, id: row.id, label: row.label || formatHost(row.root),
+      proxyPath: row.proxyPath || (row.id ? `/beside/s/${row.id}/` : undefined),
+    }))
+    const roots = new Set(registered.map(row => row.root))
+    const pending = readRows(pendingKey)
+    const remaining = pending.filter(row => !roots.has(row.root))
+    if (remaining.length !== pending.length || unsaved.has(pendingKey)) save(pendingKey, remaining, true)
+    const bookmarks = readRows(directoryKey).filter(row => !row.id && !row.proxyPath && !roots.has(row.root))
+    save(directoryKey, [...registered, ...bookmarks], true)
+    onChange(entries())
+  }
+
+  function enqueue(task) {
+    const result = tail.then(task)
+    tail = result.catch(() => {})
+    return result
+  }
+
+  async function call(method, body) {
+    try { return await request(method, body) } catch { return null }
+  }
+
+  function sync() {
+    if (!refreshing) refreshing = enqueue(async () => {
+      const list = await call('GET')
+      if (!list) return
+      accept(list)
+      // The Host accepts up to 32 rows per sync request. Recheck the cache
+      // between batches so edits from other tabs can cancel queued additions.
+      const registered = new Set(list.map(row => row.root))
+      const pending = readRows(pendingKey).filter(row => !registered.has(row.root))
+      for (let i = 0; i < pending.length; i += 32) {
+        const roots = new Set(pending.slice(i, i + 32).map(row => row.root))
+        const peers = readRows(pendingKey).filter(row => roots.has(row.root))
+        if (!peers.length) continue
+        const updated = await call('POST', { action: 'sync', peers })
+        if (!updated) break
+        accept(updated)
+      }
+    }).finally(() => { refreshing = undefined })
+    return refreshing
+  }
+
+  function hasRegisteredOrPending(url) {
+    const existing = readRows(directoryKey).find(row => row.root === url)
+    return url === root || Boolean(existing?.id || existing?.proxyPath) || readRows(pendingKey).some(row => row.root === url)
+  }
+
+  function add(url, label) {
+    return enqueue(async () => {
+      if (hasRegisteredOrPending(url)) return 'duplicate'
+      const updated = await call('POST', { action: 'add', url, label })
+      if (updated !== null) {
+        if (!updated || !updated.some(row => row.root === url)) return 'peerSaveFailed'
+        accept(updated)
+        return 'ok'
+      }
+      const next = [...readRows(pendingKey), { root: url, label }]
+      if (!save(pendingKey, next)) return 'storage'
+      onChange(entries())
+      return 'ok'
+    })
+  }
+
+  function edit(action, url, label) {
+    return enqueue(async () => {
+      const existing = entries().find(row => row.root === url)
+      if (!existing) return 'ok'
+      if (existing.id || existing.proxyPath) {
+        const updated = await call('POST', { action, root: url, label })
+        if (!updated) return 'peerSaveFailed'
+        accept(updated)
+        return 'ok'
+      }
+      for (const key of [directoryKey, pendingKey]) {
+        const rows = readRows(key)
+        if (!rows.some(row => row.root === url)) continue
+        const next = action === 'rename' ? renameEntry(rows, url, label) : removeEntry(rows, url)
+        if (!save(key, next)) return 'storage'
+      }
+      onChange(entries())
+      return 'ok'
+    })
+  }
+
+  return { entries, hasRegisteredOrPending, add, edit, sync }
+}
+
 function start() {
   const root = new URL('../', location.href).href
   const home = new URL('beside/servers', root).href
@@ -354,7 +563,12 @@ function start() {
   for (const element of document.querySelectorAll('[data-placeholder]')) element.placeholder = t[element.dataset.placeholder]
 
   const list = document.querySelector('#servers')
+  const switchFeedbackPanel = document.querySelector('#switch-feedback-panel')
+  const switchFeedback = document.querySelector('#switch-feedback')
   const feedback = document.querySelector('#feedback')
+  const standalone = Boolean(navigator.standalone || window.matchMedia?.('(display-mode: standalone)').matches)
+  let switchAttempt = 0
+  let switchingRoot = null
   const form = document.querySelector('form.add-form')
   const details = document.querySelector('details')
   const closeBtn = document.querySelector('#close-switcher')
@@ -381,15 +595,20 @@ function start() {
   let deletingRoot = null
   let activeStream = null
   let scanTimer = null
-  let hostProxyReady = false
-  let hostPeers = new Map() // root -> { id, root, label, proxyPath }
-  let syncPromise = null
+  const directory = createPeerDirectory({
+    root,
+    read: key => localStorage.getItem(key),
+    write: (key, value) => value === null ? localStorage.removeItem(key) : localStorage.setItem(key, value),
+    request: requestHostPeers,
+    onChange: draw,
+    onStorageError: () => { feedback.textContent = t.storage },
+  })
 
   function currentActivePeerId(saved) {
     try {
       const id = (sessionStorage.getItem(activePeerKey) || '').trim()
       if (!id) return ''
-      return saved.some(row => row?.id === id || hostPeers.get(row?.root)?.id === id) ? id : ''
+      return saved.some(row => row.id === id) ? id : ''
     } catch {
       return ''
     }
@@ -400,50 +619,68 @@ function start() {
       method,
       credentials: 'same-origin',
       cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(5000),
       ...(body !== undefined ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
     })
-    if (!response.ok) return null
-    const data = await response.json()
-    return Array.isArray(data?.peers) ? data.peers : null
-  }
-
-  function applyHostPeers(listFromHost) {
-    hostProxyReady = true
-    hostPeers = new Map()
-    const merged = []
-    for (const row of listFromHost) {
-      if (!row?.root || row.root === root) continue
-      const normalized = {
-        id: row.id,
-        root: row.root,
-        label: row.label || formatHost(row.root),
-        proxyPath: row.proxyPath || (row.id ? `/beside/s/${row.id}/` : undefined),
-      }
-      hostPeers.set(normalized.root, normalized)
-      merged.push(normalized)
+    if (!response.ok) {
+      // A missing endpoint (older host), expired session, or temporary outage
+      // allows an explicit add to be saved for later. Surface permanent rejections.
+      const temporary = [401, 404, 408, 429].includes(response.status) || response.status >= 500
+      return temporary ? null : false
     }
-    try { localStorage.setItem(directoryKey, JSON.stringify(merged)) } catch { /* Ignore storage errors. */ }
-    draw(merged)
+    const data = await response.json().catch(() => null)
+    return Array.isArray(data?.peers) ? data.peers : false
   }
 
-  function syncWithHost() {
-    syncPromise = (async () => {
-      try {
-        const serverList = await requestHostPeers('GET')
-        if (!serverList) return
-        const serverRoots = new Set(serverList.map(r => r.root))
-        const localOnly = entries().filter(r => r.root !== root && !serverRoots.has(r.root))
-        if (localOnly.length > 0) {
-          const synced = await requestHostPeers('POST', { action: 'sync', peers: localOnly })
-          if (synced) { applyHostPeers(synced); return }
-        }
-        applyHostPeers(serverList)
-      } catch { /* Unauthenticated or older host: keep local cross-origin fallback. */ }
-    })()
-    return syncPromise
+  function showSwitchFeedback(message = '', { error = false } = {}) {
+    switchFeedbackPanel.dataset.visible = String(Boolean(message))
+    switchFeedback.dataset.error = String(error)
+    switchFeedback.textContent = message
+  }
+
+  function clearSwitchFeedback() {
+    switchAttempt++
+    switchingRoot = null
+    showSwitchFeedback()
+  }
+
+  function commitSwitch(peerId = '') {
+    clearSwitchFeedback()
+    try {
+      sessionStorage.removeItem(canBackKey)
+      sessionStorage.removeItem(homeKey)
+      sessionStorage.setItem(activePeerKey, peerId)
+    } catch { /* Ignore storage restrictions. */ }
+  }
+
+  async function openPeer(row, fallback) {
+    const attempt = ++switchAttempt
+    switchingRoot = row.root
+    showSwitchFeedback(t.switching.replace('{name}', row.label))
+    await directory.sync()
+    if (attempt !== switchAttempt) return
+    const resolved = directory.entries().find(peer => peer.root === row.root)
+    const destination = peerSwitchUrl(root, resolved?.proxyPath)
+    const status = destination ? await checkStandalonePeer(destination) : 'unreachable'
+    if (attempt !== switchAttempt) return
+    if (status === 'ready') {
+      commitSwitch(resolved.id)
+      location.href = destination
+    } else if (standalone) {
+      const message = { access: t.switchAccess, redirect: t.switchRedirect, 'launch-link': t.switchLaunchLink }[status] ?? t.switchUnavailable
+      showSwitchFeedback(message.replace('{name}', row.label), { error: true })
+    } else {
+      commitSwitch()
+      const link = document.createElement('a')
+      link.href = fallback
+      link.referrerPolicy = 'origin'
+      link.click()
+    }
   }
 
   function closeSwitcher() {
+    clearSwitchFeedback()
     stopScanner()
     let canBack = false
     try {
@@ -497,26 +734,14 @@ function start() {
     }
   }
 
-  function entries() {
-    const raw = localStorage.getItem(directoryKey)
-    if (!raw) return []
-    let data
-    try { data = JSON.parse(raw) } catch { return [] }
-    if (!Array.isArray(data)) return []
-    return data.filter(row => {
-      try { return typeof row?.label === 'string' && row.root !== root && serverRoot(row.root) === row.root }
-      catch { return false }
-    })
-  }
-
   function draw(saved) {
+    if (switchingRoot && !saved.some(row => row.root === switchingRoot)) clearSwitchFeedback()
     list.replaceChildren()
     const activePeerId = currentActivePeerId(saved)
     const rows = [{ root, label: homeLabel(), isHome: true }, ...saved]
     for (const row of rows) {
       const item = document.createElement('li')
-      const hostPeer = !row.isHome ? hostPeers.get(row.root) : null
-      const peerId = hostPeer?.id || row.id || ''
+      const peerId = row.id || ''
       const isActive = activePeerId ? (!row.isHome && peerId === activePeerId) : row.isHome
 
       if (editingRoot === row.root) {
@@ -543,7 +768,7 @@ function start() {
         cancelBtn.textContent = t.cancel
         cancelBtn.onclick = () => { editingRoot = null; refresh() }
 
-        editForm.onsubmit = (event) => {
+        editForm.onsubmit = async (event) => {
           event.preventDefault()
           const nextValue = input.value
           editingRoot = null
@@ -551,12 +776,7 @@ function start() {
             saveHomeLabel(nextValue)
             refresh()
           } else {
-            update(current => renameEntry(current, row.root, nextValue))
-            if (hostProxyReady) {
-              void requestHostPeers('POST', { action: 'rename', root: row.root, label: nextValue })
-                .then(updated => { if (updated) applyHostPeers(updated) })
-                .catch(() => {})
-            }
+            await editPeer('rename', row.root, nextValue)
           }
         }
         btns.append(saveBtn, cancelBtn)
@@ -581,12 +801,7 @@ function start() {
         confirmBtn.textContent = t.confirmDelete
         confirmBtn.onclick = () => {
           deletingRoot = null
-          update(current => removeEntry(current, row.root))
-          if (hostProxyReady) {
-            void requestHostPeers('POST', { action: 'remove', root: row.root })
-              .then(updated => { if (updated) applyHostPeers(updated) })
-              .catch(() => {})
-          }
+          void editPeer('remove', row.root)
         }
         const cancelBtn = document.createElement('button')
         cancelBtn.type = 'button'
@@ -600,45 +815,21 @@ function start() {
         continue
       }
 
-      const link = document.createElement('a')
+      const insideApp = standalone && !row.isHome
+      const link = document.createElement(insideApp ? 'button' : 'a')
       link.className = 'server-link'
-      const sameOriginProxy = hostPeer?.proxyPath || (!row.isHome && row.proxyPath ? row.proxyPath : null)
-      link.href = row.isHome
-        ? root
-        : sameOriginProxy
-          ? new URL(sameOriginProxy, location.origin).href
-          : switchTarget(row.root, home)
-      link.onclick = (event) => {
-        try {
-          sessionStorage.removeItem(canBackKey)
-          sessionStorage.removeItem(homeKey)
-          sessionStorage.setItem(activePeerKey, row.isHome ? '' : peerId)
-        } catch { /* Ignore storage restrictions. */ }
-        if (row.isHome) return
-        if (hostProxyReady && hostPeer?.proxyPath) return
-        event.preventDefault()
-        void (async () => {
-          if (syncPromise) await syncPromise
-          let resolved = hostPeers.get(row.root)
-          if (!resolved && hostProxyReady) {
-            try {
-              const updated = await requestHostPeers('POST', { action: 'add', url: row.root, label: row.label })
-              if (updated) {
-                applyHostPeers(updated)
-                resolved = hostPeers.get(row.root)
-              }
-            } catch { /* Fall back below. */ }
-          }
-          const finalPath = resolved?.proxyPath || row.proxyPath
-          if (finalPath && hostProxyReady) {
-            try { sessionStorage.setItem(activePeerKey, resolved?.id || peerId) } catch { /* Ignore. */ }
-            location.href = new URL(finalPath, location.origin).href
-            return
-          }
-          location.href = switchTarget(row.root, home)
-        })()
+      const directUrl = row.isHome || insideApp ? null : switchTarget(row.root, home)
+      if (insideApp) link.type = 'button'
+      else {
+        link.href = row.isHome ? root : directUrl
+        link.referrerPolicy = row.isHome ? 'no-referrer' : 'origin'
       }
-      if (!sameOriginProxy) link.referrerPolicy = 'origin'
+      link.onclick = (event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+        if (row.isHome) { commitSwitch(); return }
+        event.preventDefault()
+        void openPeer(row, directUrl)
+      }
 
       const iconBox = document.createElement('span')
       iconBox.className = 'server-icon'
@@ -731,20 +922,17 @@ function start() {
     }
   }
 
-  function update(change) {
-    try {
-      const next = change(entries())
-      if (!next) return false
-      localStorage.setItem(directoryKey, JSON.stringify(next))
-      feedback.textContent = ''
-      draw(next)
-      return true
-    } catch { feedback.textContent = t.storage; return false }
+  async function editPeer(action, url, label) {
+    feedback.textContent = ''
+    const result = await directory.edit(action, url, label)
+    if (result !== 'ok') {
+      draw(directory.entries())
+      feedback.textContent = t[result]
+    }
   }
 
   function refresh() {
-    try { draw(entries()); feedback.textContent = '' }
-    catch { draw([]); feedback.textContent = t.storage }
+    draw(directory.entries())
   }
 
   function applyScannedText(rawText) {
@@ -755,8 +943,7 @@ function start() {
       scanOk.textContent = ''
       return false
     }
-    const existing = entries()
-    if (url === root || existing.some(row => row.root === url)) {
+    if (directory.hasRegisteredOrPending(url)) {
       feedback.textContent = t.duplicate
       scanOk.textContent = ''
       return true
@@ -881,39 +1068,29 @@ function start() {
     try { url = serverRoot(form.elements.address.value) }
     catch { feedback.textContent = t.invalid; form.elements.address.focus(); return }
     const label = form.elements.label.value.trim() || formatHost(url)
-    const existing = entries()
-    if (url === root || existing.some(row => row.root === url)) {
-      feedback.textContent = t.duplicate
+    feedback.textContent = ''
+    const result = await directory.add(url, label)
+    if (result !== 'ok') {
+      feedback.textContent = t[result]
       return
     }
-    if (hostProxyReady) {
-      try {
-        const updated = await requestHostPeers('POST', { action: 'add', url, label })
-        if (updated) {
-          applyHostPeers(updated)
-          form.reset()
-          scanOk.textContent = ''
-          details.open = false
-          list.lastElementChild?.firstElementChild?.focus()
-          return
-        }
-      } catch { /* Fall back to local list below. */ }
-    }
-    if (update(rows => [...rows, { root: url, label }])) {
-      form.reset()
-      scanOk.textContent = ''
-      details.open = false
-      list.lastElementChild?.firstElementChild?.focus()
-    }
+    form.reset()
+    scanOk.textContent = ''
+    details.open = false
+    list.lastElementChild?.firstElementChild?.focus()
   }
 
-  window.addEventListener('pagehide', stopScanner)
-  window.addEventListener('pageshow', () => { refresh(); void syncWithHost() })
+  window.addEventListener('pagehide', () => {
+    clearSwitchFeedback()
+    stopScanner()
+  })
+  window.addEventListener('online', () => { void directory.sync() })
+  window.addEventListener('pageshow', () => { refresh(); void directory.sync() })
   window.addEventListener('storage', event => {
-    if (event.key === directoryKey || event.key === homeLabelKey || event.key === null) refresh()
+    if (event.key === directoryKey || event.key === `${directoryKey}.pending:${root}` || event.key === homeLabelKey || event.key === null) refresh()
   })
   refresh()
-  void syncWithHost()
+  void directory.sync()
   document.querySelector('main').hidden = false
 }
 

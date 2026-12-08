@@ -10,6 +10,7 @@ import {
   parseUserAgent,
   extractSourceIp,
   createPairedDeviceStore,
+  savePairedDevices,
 } from '../paired-devices.js'
 import { apply } from '../index.js'
 
@@ -52,6 +53,25 @@ test('extractCookieSessionMeta reads only non-secret payload metadata and parseU
   })
   assert.equal(extractSourceIp({ headers: { 'cf-connecting-ip': '203.0.113.5' }, socket: { remoteAddress: '::ffff:127.0.0.1' } }), '203.0.113.5')
   assert.equal(extractSourceIp({ headers: {}, socket: { remoteAddress: '::ffff:192.168.31.10' } }), '192.168.31.10')
+})
+
+test('concurrent first read and rename wait for the saved device list', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-beside-paired-load-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const storagePath = join(dir, 'paired-devices.json')
+  await savePairedDevices(storagePath, [{ id: 'phone', defaultLabel: 'Phone' }])
+
+  const store = createPairedDeviceStore({ storagePath })
+  const initialLoad = store.ensureLoaded()
+  const read = store.ensureLoaded().then(() => store.list().map(row => row.id))
+  const rename = store.renameDevice('phone', 'Office phone')
+  const [, ids, renamed] = await Promise.all([initialLoad, read, rename])
+  assert.deepEqual(ids, ['phone'])
+  assert.equal(renamed[0].label, 'Office phone')
+
+  const reloaded = createPairedDeviceStore({ storagePath })
+  await reloaded.ensureLoaded()
+  assert.equal(reloaded.list()[0].label, 'Office phone')
 })
 
 test('paired device store merges approval with check-in, persists remarks, and clears expired sessions', async (t) => {
@@ -108,6 +128,33 @@ test('paired device store merges approval with check-in, persists remarks, and c
   assert.equal(cleared.length, 0)
 })
 
+test('simultaneous check-ins persist both installations across a restart', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-beside-paired-writes-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const storagePath = join(dir, 'paired-devices.json')
+  const store = createPairedDeviceStore({ storagePath })
+  const request = { headers: { host: 'mac.local:3080', 'user-agent': 'iPhone Safari' } }
+  await Promise.all([
+    store.recordCheckin(request, { installationId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }),
+    store.recordCheckin(request, { installationId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' }),
+  ])
+  const reloaded = createPairedDeviceStore({ storagePath })
+  await reloaded.ensureLoaded()
+  assert.equal(reloaded.list().length, 2)
+  assert.deepEqual(reloaded.list(), store.list())
+})
+
+test('unmatched approvals leave the list after the matching window and named ones can be cleared', async () => {
+  let clock = 1_750_000_000_000
+  const store = createPairedDeviceStore({ now: () => clock })
+  const [named] = await store.recordApproval({ code: 'FIRST' })
+  await store.renameDevice(named.id, '待连接的手机')
+  await store.recordApproval({ code: 'SECOND' })
+  clock += 6 * 60_000
+  assert.deepEqual(store.list().map(row => [row.label, row.expired, row.active]), [['待连接的手机', true, false]])
+  assert.deepEqual(await store.clearExpired(), [])
+})
+
 test('paired-devices and device-checkin routes require auth and feed /beside/state', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-beside-paired-route-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
@@ -115,7 +162,8 @@ test('paired-devices and device-checkin routes require auth and feed /beside/sta
   const routes = new Map()
   const effects = []
   const ctx = {
-    get: name => name === 'baseDir' ? dir : undefined,
+    get: key => ({ baseDir: dir, 'connection.authentication': { authenticate() {} } })[key],
+    connection: { admit() {} },
     webServer: {
       getOrigin: () => 'http://127.0.0.1:51240',
       register(route) {
@@ -141,33 +189,35 @@ test('paired-devices and device-checkin routes require auth and feed /beside/sta
   assert.equal(pairedRoute.auth, 'required')
 
   const now = Date.now()
-  const cookie = makeDummyDshCookie('dsh.example.com', {
-    version: 1,
-    authority: 'http://dsh.example.com',
-    issuedAt: now - 1000,
-    expiresAt: now + 86_400_000,
-  })
-  const checkinReq = Readable.from([Buffer.from(JSON.stringify({ standalone: true }))])
-  checkinReq.method = 'POST'
-  checkinReq.headers = {
-    host: 'dsh.example.com',
-    cookie,
-    'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/604.1',
-    'cf-connecting-ip': '198.51.100.42',
+  const installationId = 'b6cd5583-6e57-4480-b781-cfbbc88102e3'
+  for (const issuedAt of [now - 1000, now]) {
+    const checkinReq = Readable.from([Buffer.from(JSON.stringify({ standalone: true, installationId }))])
+    checkinReq.method = 'POST'
+    checkinReq.headers = {
+      host: 'dsh.example.com',
+      cookie: makeDummyDshCookie('dsh.example.com', {
+        version: 1, authority: 'http://dsh.example.com', issuedAt, expiresAt: issuedAt + 86_400_000,
+      }),
+      'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Safari/604.1',
+      'cf-connecting-ip': '198.51.100.42',
+    }
+    checkinReq.socket = { remoteAddress: '127.0.0.1' }
+    let checkinStatus = 0
+    await checkinRoute.handler(checkinReq, {
+      writeHead(code) { checkinStatus = code },
+      end() {},
+    })
+    assert.equal(checkinStatus, 200)
   }
-  checkinReq.socket = { remoteAddress: '127.0.0.1' }
-  let checkinStatus = 0
-  await checkinRoute.handler(checkinReq, {
-    writeHead(code) { checkinStatus = code },
-    end() {},
-  })
-  assert.equal(checkinStatus, 200)
 
   const stateRes = await stateRoute.resource()
   const stateJson = await stateRes.json()
   assert.equal(stateJson.profilePatchPath, join(dir, 'cordis.patch.yml'))
   assert.equal(stateJson.pairedDevices.length, 1)
   assert.equal(stateJson.pairedDevices[0].device, 'iPhone')
+  assert.equal(stateJson.pairedDevices[0].pairedAt, now)
+  assert.equal('installationKey' in stateJson.pairedDevices[0], false)
+  assert.equal('sessionIds' in stateJson.pairedDevices[0], false)
   assert.equal(stateJson.pairedDevices[0].host, 'dsh.example.com')
   assert.equal(stateJson.pairedDevices[0].sourceIp, '198.51.100.42')
 })

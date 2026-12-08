@@ -1,11 +1,9 @@
 /**
  * Same-origin HTTP and WebSocket reverse proxy for multi-server PWA switching.
  *
- * iOS Home Screen Web Apps (standalone PWAs) stay full-screen only while navigating
- * within their installed origin. Mounting each added DSH server under `/beside/s/<id>/`
- * on the primary host keeps every server switch strictly same-origin (zero Safari bars),
- * while isolating cookies by path and stripping the primary host's own auth cookie
- * before forwarding upstream.
+ * Mount each peer under `/beside/s/<id>/` so navigation stays inside the
+ * primary Home Screen app's scope. Scope peer cookies to this path and keep
+ * the primary host's DSH and Cloudflare Access cookies out of upstream requests.
  */
 import { createHash } from 'node:crypto'
 import { request as httpRequest } from 'node:http'
@@ -28,6 +26,8 @@ const HOP_BY_HOP = new Set([
 ])
 
 const BASE64URL = (buf) => buf.toString('base64').replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
+const PROXY_ORIGIN = 'https://beside.invalid'
 
 /** Deterministic URL-safe peer id derived from a normalized server root. */
 export function peerIdForRoot(root) {
@@ -115,6 +115,33 @@ export function rewriteLocation(location, prefix, targetOrigin, targetBasePath =
   return location
 }
 
+function blockedPeerRedirect(location, rawUrl, prefix) {
+  try {
+    const destination = new URL(location, `${PROXY_ORIGIN}${rawUrl}`)
+    if (!/^(?:[a-z][a-z0-9+.-]*:|[\\/]{2})/i.test(location.trim()) &&
+        destination.origin === PROXY_ORIGIN && destination.pathname.startsWith(`${prefix}/`)) return null
+    if (destination.protocol === 'https:' && destination.hostname.endsWith('.cloudflareaccess.com') &&
+        destination.pathname.startsWith('/cdn-cgi/access/login/')) return 'access'
+  } catch { /* An invalid destination cannot stay inside the peer path. */ }
+  return 'redirect'
+}
+
+// rc.5 signs HTTP sessions for the authority and HTTPS sessions for the origin.
+export function legacyBrowserCookieName(host, protocol) {
+  if (!host) return null
+  try {
+    const url = new URL(`${protocol}//${host}`)
+    const audience = protocol === 'https:' ? url.origin : url.host
+    return `dsh-auth-${BASE64URL(createHash('sha256').update(audience).digest())}`
+  } catch { return null }
+}
+
+function primaryCookieNames(req, serverProtocol) {
+  const host = req.headers.host
+  return [...dshRemoteCookieNames(host, serverProtocol), legacyBrowserCookieName(host, 'http:'),
+    legacyBrowserCookieName(host, 'https:'), 'CF_Authorization', 'CF_AppSession', 'CF_Binding'].filter(Boolean)
+}
+
 export function isHttpsIncomingRequest(req) {
   if (req.socket?.encrypted) return true
   const fwd = String(req.headers['x-forwarded-proto'] ?? '').toLowerCase()
@@ -137,6 +164,22 @@ export function parsePeerTarget(rawUrl) {
     origin: parsed.origin,
     basePath,
   }
+}
+
+/** Use HTTPS when the peer advertises an upgrade of the same application URL. */
+export async function resolvePeerTransport(target, fetchImpl = fetch) {
+  if (target.protocol !== 'http:' || target.port !== 80) return target
+  try {
+    const response = await fetchImpl(target.root, {
+      method: 'HEAD', credentials: 'omit', redirect: 'manual', signal: AbortSignal.timeout(2500),
+    })
+    const location = response.headers.get('location')
+    if (!location || !REDIRECT_STATUSES.has(response.status)) return target
+    const httpsRoot = new URL(target.root)
+    httpsRoot.protocol = 'https:'
+    if (new URL(location, target.root).href === httpsRoot.href) return parsePeerTarget(httpsRoot.href)
+  } catch { /* Let the regular proxy request report connection errors. */ }
+  return target
 }
 
 export function buildUpstreamPath(reqUrl, prefix, targetBasePath = '') {
@@ -163,7 +206,7 @@ export function proxyHttp(req, res, target, prefix, serverProtocol = 'http:') {
 
   const upstreamPath = buildUpstreamPath(rawUrl, prefix, target.basePath)
   const incomingHttps = isHttpsIncomingRequest(req)
-  const excludeCookies = dshRemoteCookieNames(req.headers.host, serverProtocol)
+  const excludeCookies = primaryCookieNames(req, serverProtocol)
   const headers = {}
   for (const [k, v] of Object.entries(req.headers)) {
     const key = k.toLowerCase()
@@ -202,6 +245,22 @@ export function proxyHttp(req, res, target, prefix, serverProtocol = 'http:') {
       path: upstreamPath,
       headers,
     }, (upstreamRes) => {
+      const location = upstreamRes.headers.location
+      const rewritten = rewriteLocation(location, prefix, target.origin, target.basePath)
+      const redirect = location && REDIRECT_STATUSES.has(upstreamRes.statusCode) && blockedPeerRedirect(rewritten, rawUrl, prefix)
+      if (redirect) {
+        upstreamRes.destroy()
+        if (!res.destroyed) {
+          res.writeHead(409, {
+            'Content-Type': 'text/plain; charset=utf-8',
+            'Cache-Control': 'no-store',
+            'X-Beside-Peer-Redirect': redirect,
+          })
+          res.end(redirect === 'access' ? 'This DSH server requires Cloudflare Access sign-in.' : 'This DSH server redirects outside its app path.')
+        }
+        done()
+        return
+      }
       const outHeaders = {}
       for (const [k, v] of Object.entries(upstreamRes.headers)) {
         const key = k.toLowerCase()
@@ -210,7 +269,7 @@ export function proxyHttp(req, res, target, prefix, serverProtocol = 'http:') {
           const list = Array.isArray(v) ? v : [v]
           outHeaders['set-cookie'] = list.map(item => rewriteSetCookie(item, prefix, incomingHttps))
         } else if (key === 'location') {
-          outHeaders.location = rewriteLocation(String(v), prefix, target.origin, target.basePath)
+          outHeaders.location = rewritten
         } else {
           outHeaders[key] = v
         }
@@ -248,7 +307,7 @@ export function proxyHttp(req, res, target, prefix, serverProtocol = 'http:') {
 /** Proxy a WebSocket HTTP/1.1 Upgrade request cleanly to a registered peer. */
 export function proxyUpgrade(req, clientSocket, head, target, prefix, serverProtocol = 'http:') {
   const upstreamPath = buildUpstreamPath(req.url || '/', prefix, target.basePath)
-  const excludeCookies = dshRemoteCookieNames(req.headers.host, serverProtocol)
+  const excludeCookies = primaryCookieNames(req, serverProtocol)
 
   const lines = [`${req.method || 'GET'} ${upstreamPath} HTTP/1.1`, `Host: ${target.authority}`]
   for (const [k, v] of Object.entries(req.headers)) {

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "移动端",
-    "description": "以固定局域网地址在手机浏览器中使用本机 DSH 会话，支持原生配对审批与单标签页多服务器切换。",
+    "description": "用手机打开固定的局域网地址，登录本机 DSH 会话，并在保存的服务器之间切换。",
     "detail": "docs/DETAIL.zh.md"
   }
 }

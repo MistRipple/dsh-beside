@@ -13,12 +13,15 @@
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import { dshRemoteCookieNames } from './proxy.js'
+import { dshRemoteCookieNames, legacyBrowserCookieName } from './proxy.js'
 
 const MAX_DEVICES = 64
 const ACTIVE_WINDOW_MS = 5 * 60 * 1000
 const WRITE_THROTTLE_MS = 60 * 1000
 const APPROVAL_MATCH_WINDOW_MS = 5 * 60 * 1000
+const INSTALLATION_ID_RE = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i
+const LEDGER_ID_RE = /^dev-[\da-f]{12}$/
+const MAX_SESSION_ALIASES = 8
 
 function decodeBase64Url(value) {
   if (typeof value !== 'string' || !value) return null
@@ -48,13 +51,13 @@ function findCookieValue(cookieHeader, names) {
  * Extract only the non-secret JSON metadata (`authority`, `issuedAt`, `expiresAt`)
  * from a DSH remote cookie payload on an already-authenticated request.
  */
-export function extractCookieSessionMeta(req, serverProtocol = 'http:') {
+export function extractCookieSessionMeta(req, serverProtocol = 'http:', legacyLogin = false) {
   const host = typeof req?.headers?.host === 'string' ? req.headers.host : ''
   const rawCookieHeader = req?.headers?.cookie
   const cookieStr = Array.isArray(rawCookieHeader) ? rawCookieHeader.join('; ') : String(rawCookieHeader ?? '')
   if (!host || !cookieStr) return null
 
-  const candidateNames = dshRemoteCookieNames(host, serverProtocol)
+  const candidateNames = legacyLogin ? [legacyBrowserCookieName(host, serverProtocol)] : dshRemoteCookieNames(host, serverProtocol)
   const rawValue = findCookieValue(cookieStr, candidateNames)
   if (!rawValue) return null
 
@@ -131,6 +134,8 @@ export async function loadPairedDevices(filePath) {
       seen.add(row.id)
       rows.push({
         id: row.id,
+        installationKey: typeof row.installationKey === 'string' && LEDGER_ID_RE.test(row.installationKey) ? row.installationKey : null,
+        sessionIds: Array.isArray(row.sessionIds) ? row.sessionIds.filter(id => typeof id === 'string' && LEDGER_ID_RE.test(id)).slice(0, MAX_SESSION_ALIASES) : [],
         customLabel: cleanLabel(row.customLabel),
         defaultLabel: cleanLabel(row.defaultLabel) || 'Browser',
         device: cleanLabel(row.device) || 'Browser',
@@ -161,31 +166,41 @@ export async function savePairedDevices(filePath, rows) {
 
 export function createPairedDeviceStore(options = {}) {
   const { storagePath = null, now = () => Date.now() } = options
-  let loaded = false
+  let initialLoad
   let devices = new Map() // id -> record
-  let lastSavedAt = 0
+  let lastSavedAt = -Infinity
+  let writes = Promise.resolve()
 
-  async function ensureLoaded() {
-    if (loaded) return
-    loaded = true
-    const stored = await loadPairedDevices(storagePath)
-    devices = new Map(stored.map(row => [row.id, row]))
+  function ensureLoaded() {
+    return initialLoad ??= loadPairedDevices(storagePath).then(stored => {
+      devices = new Map(stored.map(row => [row.id, row]))
+    })
+  }
+
+  function isExpired(row, time) {
+    if (row.source === 'approval') return (row.pairedAt ?? 0) + APPROVAL_MATCH_WINDOW_MS <= time
+    return row.expiresAt != null && row.expiresAt <= time
   }
 
   function sortedList() {
     const currentNow = now()
     return [...devices.values()]
+      .filter(row => row.source !== 'approval' || row.customLabel || !isExpired(row, currentNow))
       .sort((a, b) => (b.lastSeenAt ?? b.pairedAt ?? 0) - (a.lastSeenAt ?? a.pairedAt ?? 0))
       .slice(0, MAX_DEVICES)
-      .map(row => ({
+      .map(({ installationKey, sessionIds, ...row }) => ({
         ...row,
         label: row.customLabel || row.defaultLabel,
-        expired: Boolean(row.expiresAt && row.expiresAt <= currentNow),
-        active: Boolean(row.lastSeenAt && (currentNow - row.lastSeenAt) < ACTIVE_WINDOW_MS && !(row.expiresAt && row.expiresAt <= currentNow)),
+        expired: isExpired(row, currentNow),
+        active: row.source === 'checkin' && row.lastSeenAt != null && currentNow - row.lastSeenAt < ACTIVE_WINDOW_MS && !isExpired(row, currentNow),
       }))
   }
 
   function pruneOverflow() {
+    const time = now()
+    for (const [id, row] of devices) {
+      if (row.source === 'approval' && !row.customLabel && isExpired(row, time)) devices.delete(id)
+    }
     if (devices.size <= MAX_DEVICES) return
     const ordered = [...devices.values()]
       .sort((a, b) => (b.lastSeenAt ?? b.pairedAt ?? 0) - (a.lastSeenAt ?? a.pairedAt ?? 0))
@@ -198,61 +213,76 @@ export function createPairedDeviceStore(options = {}) {
     if (!force && currentNow - lastSavedAt < WRITE_THROTTLE_MS) return
     pruneOverflow()
     lastSavedAt = currentNow
-    await savePairedDevices(storagePath, [...devices.values()])
+    const write = writes.then(() => savePairedDevices(storagePath, [...devices.values()]))
+    writes = write.catch(() => { lastSavedAt = -Infinity })
+    await write
   }
 
-  async function recordCheckin(req, body = {}, serverProtocol = 'http:') {
+  async function recordCheckin(req, body = {}, serverProtocol = 'http:', legacyLogin = false) {
     await ensureLoaded()
     const currentNow = now()
-    const meta = extractCookieSessionMeta(req, serverProtocol)
+    const meta = extractCookieSessionMeta(req, serverProtocol, legacyLogin)
     const uaInfo = parseUserAgent(req?.headers?.['user-agent'], Boolean(body?.standalone))
-    const host = typeof req?.headers?.host === 'string' ? req.headers.host.trim().slice(0, 120) : ''
+    const authority = typeof req?.headers?.host === 'string' ? req.headers.host.trim().toLowerCase() : ''
+    const host = authority.slice(0, 120)
     const sourceIp = extractSourceIp(req)
-    const id = meta
-      ? stableId(`${meta.authority}|${meta.issuedAt}|${meta.expiresAt}`)
-      : stableId(`session|${host}|${uaInfo.device}|${uaInfo.browser}`)
-
-    let existing = devices.get(id)
-    let migratedCustomLabel = existing?.customLabel || ''
-
-    // Merge a matching recent desktop-approval placeholder so approval + phone arrival become one row.
-    if (!existing) {
-      for (const [key, row] of devices) {
-        if (row.source !== 'approval') continue
-        const ipMatch = Boolean(sourceIp && row.sourceIp && row.sourceIp === sourceIp)
-        const refTime = meta?.issuedAt ?? currentNow
-        const timeMatch = row.pairedAt !== null && Math.abs(refTime - row.pairedAt) <= APPROVAL_MATCH_WINDOW_MS
-        if (ipMatch && timeMatch) {
-          migratedCustomLabel = row.customLabel || ''
-          devices.delete(key)
-          break
-        }
-      }
+    const installationKey = authority && typeof body?.installationId === 'string' && INSTALLATION_ID_RE.test(body.installationId)
+      ? stableId(`installation|${authority}|${body.installationId.toLowerCase()}`)
+      : null
+    const sessionId = meta && stableId(`${meta.authority}|${meta.issuedAt}|${meta.expiresAt}`)
+    const rows = [...devices.values()]
+    // Adopt a legacy cookie-keyed row only for the exact session presented.
+    // An installation must never claim a row already bound to a different one.
+    const legacy = devices.get(sessionId)
+    const unclaimed = legacy && !legacy.installationKey ? legacy : null
+    const byInstallation = installationKey && rows.find(row => row.installationKey === installationKey)
+    let existing = byInstallation || unclaimed
+    if (!installationKey && sessionId) {
+      const matches = rows.filter(row => row.id === sessionId || row.sessionIds?.includes(sessionId))
+      if (matches.length > 1) return sortedList()
+      existing = matches[0]
     }
+    const id = existing?.id || installationKey || sessionId || stableId(`session|${host}|${uaInfo.device}|${uaInfo.browser}`)
+    existing ??= devices.get(id)
 
-    const changed = !existing
-      || existing.host !== host
-      || existing.sourceIp !== sourceIp
-      || existing.defaultLabel !== uaInfo.defaultLabel
-      || existing.standalone !== uaInfo.standalone
-      || existing.pairedAt !== (meta?.issuedAt ?? existing.pairedAt)
-      || existing.expiresAt !== (meta?.expiresAt ?? existing.expiresAt)
+    // An older tab may have recorded a new session before this check-in.
+    const duplicate = byInstallation && unclaimed && unclaimed.id !== id ? unclaimed : null
+    if (duplicate) devices.delete(duplicate.id)
+    const refTime = meta?.issuedAt ?? currentNow
+    // An ordinary heartbeat from an already paired phone must not take over
+    // another phone's pending approval on the same Wi-Fi.
+    const startsSession = !existing || (meta && meta.issuedAt > existing.pairedAt)
+    const approvals = startsSession && sourceIp ? rows.filter(row => row.source === 'approval' && row.sourceIp === sourceIp &&
+      !isExpired(row, currentNow) && Math.abs(refTime - row.pairedAt) <= APPROVAL_MATCH_WINDOW_MS) : []
+    const approval = approvals.length === 1 ? approvals[0] : null
+    if (approval) devices.delete(approval.id)
 
+    const sessionIds = existing?.sessionIds ?? []
+    const newSession = sessionId && !sessionIds.includes(sessionId)
+    // A late request from an older cookie must not roll the session back.
+    const latestSession = meta && (existing?.expiresAt == null || meta.issuedAt >= existing.pairedAt)
+    const pairedAt = latestSession ? meta.issuedAt : existing?.pairedAt ?? currentNow
+    const expiresAt = latestSession ? meta.expiresAt : existing?.expiresAt ?? null
     const next = {
       id,
-      customLabel: migratedCustomLabel,
+      installationKey: installationKey || existing?.installationKey || null,
+      sessionIds: newSession ? [sessionId, ...sessionIds].slice(0, MAX_SESSION_ALIASES) : sessionIds,
+      customLabel: existing?.customLabel || duplicate?.customLabel || approval?.customLabel || '',
       defaultLabel: uaInfo.defaultLabel,
       device: uaInfo.device,
       browser: uaInfo.browser,
       standalone: uaInfo.standalone,
       host: host || existing?.host || '',
       sourceIp: sourceIp || existing?.sourceIp || null,
-      pairedAt: meta?.issuedAt ?? existing?.pairedAt ?? currentNow,
-      expiresAt: meta?.expiresAt ?? existing?.expiresAt ?? null,
+      pairedAt,
+      expiresAt,
       lastSeenAt: currentNow,
       source: 'checkin',
     }
     devices.set(id, next)
+    const changed = !existing || Boolean(approval || duplicate || newSession) || existing.installationKey !== next.installationKey ||
+      existing.host !== next.host || existing.sourceIp !== next.sourceIp || existing.defaultLabel !== next.defaultLabel ||
+      existing.pairedAt !== next.pairedAt || existing.expiresAt !== next.expiresAt
     await persist(changed)
     return sortedList()
   }
@@ -302,7 +332,7 @@ export function createPairedDeviceStore(options = {}) {
     const currentNow = now()
     let removed = false
     for (const [id, row] of devices) {
-      if (row.expiresAt && row.expiresAt <= currentNow) {
+      if (isExpired(row, currentNow)) {
         devices.delete(id)
         removed = true
       }

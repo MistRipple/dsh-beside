@@ -1,8 +1,8 @@
 {
   "name": "dsh-beside",
-  "version": "1.0.0",
+  "version": "1.0.1-rc.1",
   "type": "module",
-  "description": "Use this DSH instance from your phone: one stable address, device pairing, and the same live sessions as the desktop.",
+  "description": "Open your desktop DSH sessions from your phone using a stable address and DSH’s native browser sign-in.",
   "license": "MIT",
   "author": "MistRipple",
   "repository": {
@@ -26,7 +26,7 @@
     "pwa"
   ],
   "engines": {
-    "dsh": ">=0.2.3-alpha.2 <0.3.0-0"
+    "dsh": "0.2.2-rc.5 || >=0.2.3-alpha.2 <0.3.0-0"
   },
   "publishConfig": {
     "access": "public"

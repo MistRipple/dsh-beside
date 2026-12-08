@@ -122,6 +122,8 @@ test('registers both resources for the lifetime of the owning Cordis context', a
   const effects = []
   const ctx = {
     ...context(),
+    connection: { admit() {} },
+    get: key => key === 'connection.authentication' ? { authenticate() {} } : undefined,
     webServer: {
       getOrigin: () => 'http://127.0.0.1:43123',
       register(route) {

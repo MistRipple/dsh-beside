@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import test from 'node:test'
-import { normalizeCustomAddress, loadCustomAddress, saveCustomAddress } from '../custom-address.js'
+import { normalizeCustomAddress, loadCustomAddress, saveCustomAddress, probeCustomAddress } from '../custom-address.js'
 import { createBridge, apply } from '../index.js'
 
 test('normalizeCustomAddress normalizes clean HTTP(S) addresses and clears empty values', () => {
@@ -42,6 +42,53 @@ test('normalizeCustomAddress normalizes clean HTTP(S) addresses and clears empty
   ]) {
     assert.throws(() => normalizeCustomAddress(invalid))
   }
+})
+
+test('remote probe separates DSH, Cloudflare tunnel failure, and generic responses', async () => {
+  for (const [body, status, kind] of [
+    ['<dsh-device-pairing></dsh-device-pairing>', 401, 'dsh'],
+    ['error code: 1033', 530, 'tunnel-down'],
+    ['upstream unavailable', 530, 'http-error'],
+    ['authentication required', 401, 'http-error'],
+    ['<title>Other site</title>', 200, 'other-page'],
+    ['x'.repeat(64 * 1024) + '<dsh-device-pairing>', 200, 'other-page'],
+  ]) {
+    const result = await probeCustomAddress('https://dsh.example.com/', {
+      fetchImpl: async () => new Response(body, { status, headers: { 'Content-Type': status === 530 ? 'text/plain' : 'text/html' } }),
+    })
+    assert.equal(result.kind, kind)
+    assert.equal(result.httpStatus, status)
+  }
+  const signal = AbortSignal.abort(new DOMException('timed out', 'TimeoutError'))
+  const timedOut = await probeCustomAddress('https://dsh.example.com/', {
+    signal,
+    fetchImpl: async (_url, options) => options.signal.throwIfAborted(),
+  })
+  assert.equal(timedOut.kind, 'timeout')
+})
+
+test('remote probe follows only the same-host HTTPS upgrade and stops at Access login', async () => {
+  const urls = []
+  const result = await probeCustomAddress('http://dsh.example.com/harness/', {
+    fetchImpl: async (url, options) => {
+      assert.equal(options.redirect, 'manual')
+      assert.equal(options.credentials, 'omit')
+      urls.push(url.href)
+      return Response.redirect(urls.length === 1 ? 'https://dsh.example.com/harness/' : 'https://team.cloudflareaccess.com/cdn-cgi/access/login/dsh.example.com?secret=abc')
+    },
+  })
+  assert.deepEqual(urls, ['http://dsh.example.com/harness/', 'https://dsh.example.com/harness/'])
+  assert.equal(result.kind, 'access')
+  assert.deepEqual(Object.keys(result).sort(), ['elapsedMs', 'httpStatus', 'kind'])
+  let count = 0
+  const elsewhere = await probeCustomAddress('http://dsh.example.com/', {
+    fetchImpl: async () => {
+      count++
+      return Response.redirect('https://other.example.com/')
+    },
+  })
+  assert.equal(elsewhere.kind, 'redirect')
+  assert.equal(count, 1)
 })
 
 test('saveCustomAddress and loadCustomAddress persist and clear atomically', async (t) => {
@@ -92,7 +139,8 @@ test('custom-address route validates, persists, checks trust, and feeds cross-si
   const effects = []
   const requestHooks = []
   const ctx = {
-    baseDir: dir,
+    connection: { admit() {} },
+    get: key => ({ baseDir: dir, 'connection.authentication': { authenticate() {} } })[key],
     webServer: {
       getOrigin: () => 'http://127.0.0.1:51235',
       register(route) {
@@ -121,12 +169,16 @@ test('custom-address route validates, persists, checks trust, and feeds cross-si
   await apply(ctx, { allInterfaces: false, publishMdns: false, bindLoopback: false })
   const customRoute = routes.get('/beside/custom-address')
   assert.equal(customRoute.auth, 'required')
+  const testRoute = routes.get('/beside/custom-address/test')
+  assert.equal(testRoute.auth, 'required')
 
-  async function callCustom(method, body) {
+  async function callCustom(method, body, route = customRoute, host = '127.0.0.1:51235') {
     const req = Readable.from(body === undefined ? [] : [Buffer.from(body)])
     req.method = method
+    req.headers = { host }
+    req.socket = { remoteAddress: '127.0.0.1' }
     let status, raw = ''
-    await customRoute.handler(req, {
+    await route.handler(req, {
       writeHead(code) { status = code },
       end(chunk) { raw = String(chunk ?? '') },
     })
@@ -144,6 +196,10 @@ test('custom-address route validates, persists, checks trust, and feeds cross-si
   assert.equal(untrusted.json.customAddress.authority, 'mac2.example.com')
   assert.equal(untrusted.json.customAddress.trusted, false)
   assert.equal(untrusted.json.customAddress.joinCode, null)
+  assert.deepEqual(await callCustom('POST', undefined, testRoute), {
+    status: 200, json: { root: 'https://mac2.example.com/', kind: 'untrusted' },
+  })
+  assert.equal((await callCustom('POST', undefined, testRoute, 'mac2.example.com')).status, 403)
 
   // Now trust mac2.example.com -> /beside/state reports trusted: true with QR, and serveArrival accepts it
   allowed.add('mac2.example.com')
@@ -181,7 +237,8 @@ test('apply uses ctx.get("baseDir") instead of accessing uninjected ctx.baseDir 
 
   const effects = []
   const ctx = {
-    get(name) { return name === 'baseDir' ? dir : undefined },
+    get: key => ({ baseDir: dir, 'connection.authentication': { authenticate() {} } })[key],
+    connection: { admit() {} },
     get baseDir() { throw new Error('cannot get property "baseDir" without inject') },
     webServer: { getOrigin: () => 'http://127.0.0.1:51236', register: () => () => {} },
     logger: { warn() {} },

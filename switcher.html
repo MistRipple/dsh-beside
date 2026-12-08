@@ -150,7 +150,12 @@
       min-height: 60px;
       padding: 12px 12px 12px 14px;
       text-decoration: none;
+      text-align: start;
+      font: inherit;
+      border: 0;
+      background: transparent;
       color: inherit;
+      cursor: pointer;
       touch-action: manipulation;
       transition: background 0.1s ease;
     }
@@ -486,6 +491,19 @@
       font-weight: 500;
     }
     #feedback:empty { display: none; }
+    .switch-feedback-panel {
+      position: sticky;
+      top: max(8px, env(safe-area-inset-top));
+      z-index: 1;
+      border-radius: 12px;
+      background: var(--bg-card);
+      color: var(--label-secondary);
+      font-size: 13px;
+      line-height: 19px;
+    }
+    .switch-feedback-panel[data-visible='true'] { margin-bottom: 10px; padding: 10px 12px; }
+    #switch-feedback { margin: 0; }
+    #switch-feedback[data-error='true'] { color: var(--danger); }
 
     .footer-tip {
       margin: 16px 4px 0;
@@ -611,6 +629,9 @@
       </button>
     </header>
 
+    <div id="switch-feedback-panel" class="switch-feedback-panel">
+      <p id="switch-feedback" role="status" aria-atomic="true"></p>
+    </div>
     <section class="card" aria-label="Server list">
       <ul id="servers"></ul>
     </section>
