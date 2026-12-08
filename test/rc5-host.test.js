@@ -88,6 +88,29 @@ test('rc.5 protects every private Beside route and returns state to its browser 
   assert.equal((await state.resource(request, owner)).status, 200)
 })
 
+test('rc.5 QR shows first sign-in help and redirects an admitted browser to the app', async t => {
+  const { ctx, routes, decisions, owner } = legacyFixture(t)
+  await apply(ctx, config)
+  const entry = routes.get('/beside')
+  const url = 'https://office.example.test/tools/beside'
+  const request = new Request(url, { headers: { host: 'office.example.test', 'accept-language': 'zh-CN,zh;q=0.9' } })
+  const first = await entry.resource(request)
+  assert.equal(first.status, 200)
+  assert.equal(first.headers.get('content-language'), 'zh')
+  assert.equal(first.headers.get('cache-control'), 'no-store')
+  assert.equal(first.headers.has('set-cookie'), false)
+  assert.match(await first.text(), /当前 DSH 实例启动时打印的 dsh web:/)
+
+  const head = await entry.resource(new Request(url, { method: 'HEAD', headers: { host: 'office.example.test' } }))
+  assert.equal(head.headers.get('content-language'), 'en')
+  assert.equal(head.body, null)
+  assert.equal((await entry.resource(request, owner)).status, 302)
+  decisions.set(request, { peer: owner })
+  const returning = await entry.resource(request)
+  assert.equal(returning.status, 302)
+  assert.equal(new URL(returning.headers.get('location'), url).href, 'https://office.example.test/tools/')
+})
+
 test('rc.5 checks public resource sources and advertises trusted top-level arrival only', async t => {
   const { ctx, routes } = legacyFixture(t)
   await apply(ctx, config)

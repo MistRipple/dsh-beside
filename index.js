@@ -306,6 +306,39 @@ const pageHeaders = {
 }
 const arrivalPage = '<!doctype html><meta charset="utf-8"><title>DSH</title><script type="module" src="./switcher.js"></script>'
 
+function launchLinkEntry(connection) {
+  function resource(request, peer) {
+    if (peer || connection.requestRejection(request) !== 401) return pairingEntry.resource(request)
+    const chinese = /^zh\b/i.test(request.headers.get('accept-language') ?? '')
+    const lang = chinese ? 'zh' : 'en'
+    const title = chinese ? '在这台手机上登录 DSH' : 'Sign in to DSH on this phone'
+    const instructions = chinese
+      ? '在电脑上找到当前 DSH 实例启动时打印的 dsh web: 一行。用手机浏览器打开这一行的完整私密链接。登录后，用同一浏览器扫描同一地址的二维码即可进入会话。'
+      : 'On your computer, find the dsh web: line printed when this DSH instance started. Open its full private link in your phone’s browser. Once signed in, scan the code for the same address in the same browser to open your sessions.'
+    const address = chinese
+      ? '如果启动链接指向 localhost 或 127.0.0.1，请在电脑上用 --public-url 配置手机可达的受信任地址，再使用新打印的链接。'
+      : 'If the startup link points to localhost or 127.0.0.1, configure --public-url on your computer with a trusted address reachable from your phone, then use the newly printed link.'
+    const desktop = chinese
+      ? '如果你使用桌面版，且找不到此实例的启动链接，请升级到支持设备配对的 DSH 版本，然后重新扫码。'
+      : 'If you use DSH Desktop and it does not provide a startup link for this instance, update to a DSH version that supports device pairing and scan again.'
+    const html = `<!doctype html>
+<html lang="${lang}">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${title}</title>
+<style>
+  html { color-scheme: light dark; font: 100%/1.6 system-ui, sans-serif }
+  main { max-width: 36rem; margin: 3rem auto; padding: 0 1.25rem }
+  h1 { font-size: 1.4rem }
+</style>
+<main><h1>${title}</h1><p>${instructions}</p><p>${address}</p><p>${desktop}</p></main>
+</html>`
+    return new Response(request.method === 'HEAD' ? null : html, { headers: {
+      ...pageHeaders, 'Content-Type': 'text/html; charset=utf-8', 'Content-Language': lang, Vary: 'Accept-Language',
+    } })
+  }
+  return { ...pairingEntry, resource }
+}
+
 function isPublishedNavigation(request, authorities) {
   if (request?.method !== 'GET') return false
   const { url, headers } = request
@@ -596,7 +629,7 @@ export function apply(ctx, config = {}) {
     if (custom?.trusted) trusted.push(custom.authority.toLowerCase())
     return trusted
   }
-  ctx.effect(() => routes.register(pairingEntry), 'beside: phone entry')
+  ctx.effect(() => routes.register(routes.legacy ? launchLinkEntry(ctx.connection) : pairingEntry), 'beside: phone entry')
   ctx.effect(() => routes.register({
     kind: 'exact', path: '/beside/arrive', auth: 'anonymous',
     resource: async () => new Response(arrivalPage, { headers: { ...pageHeaders, 'Content-Type': 'text/html; charset=utf-8' } }),
