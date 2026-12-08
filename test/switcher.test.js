@@ -69,7 +69,7 @@ test('desktop and phone recognize the same DSH pages', async () => {
   }
 })
 
-test('rc.5 startup-link challenge is reachable but requires owner login', async () => {
+test('a remote startup-link challenge is reachable and requires owner login', async () => {
   const root = 'https://peer.example/'
   const message = 'dsh web authentication required; reopen the URL printed by dsh web.\n'
   for (const [body, desktop, phone] of [[message, 'launch-link', 'launch-link'], ['Unauthorized', 'http-error', 'unreachable']]) {

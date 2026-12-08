@@ -28,7 +28,7 @@ import { execFile } from 'node:child_process'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { createJoinCode } from './join-code.js'
-import { createRoutes, isTrustedAddress } from './trust.js'
+import { isTrustedAddress } from './trust.js'
 import { normalizeCustomAddress, loadCustomAddress, saveCustomAddress, probeCustomAddress } from './custom-address.js'
 import { parsePeerTarget, resolvePeerTransport, proxyHttp, proxyUpgrade, loadPeers, savePeers } from './proxy.js'
 import { createPairedDeviceStore } from './paired-devices.js'
@@ -41,7 +41,8 @@ const JSQR_URL = new URL('./vendor/jsQR.js', import.meta.url)
 const ADDRESS_POLL_MS = 15 * 1000
 const MAX_CUSTOM_BODY_BYTES = 4096
 
-export const inject = ['webServer', 'connection']
+// Publish routes only when Connection and its credential registry are available.
+export const inject = ['webServer', 'connection', 'connection.authentication']
 
 /**
  * This plugin deliberately declares no `Config` schema. `schemastery` is not
@@ -306,55 +307,14 @@ const pageHeaders = {
 }
 const arrivalPage = '<!doctype html><meta charset="utf-8"><title>DSH</title><script type="module" src="./switcher.js"></script>'
 
-function launchLinkEntry(connection) {
-  function resource(request, peer) {
-    if (peer || connection.requestRejection(request) !== 401) return pairingEntry.resource(request)
-    const chinese = /^zh\b/i.test(request.headers.get('accept-language') ?? '')
-    const lang = chinese ? 'zh' : 'en'
-    const title = chinese ? '在这台手机上登录 DSH' : 'Sign in to DSH on this phone'
-    const instructions = chinese
-      ? '在电脑上找到当前 DSH 实例启动时打印的 dsh web: 一行。用手机浏览器打开这一行的完整私密链接。登录后，用同一浏览器扫描同一地址的二维码即可进入会话。'
-      : 'On your computer, find the dsh web: line printed when this DSH instance started. Open its full private link in your phone’s browser. Once signed in, scan the code for the same address in the same browser to open your sessions.'
-    const address = chinese
-      ? '如果启动链接指向 localhost 或 127.0.0.1，请在电脑上用 --public-url 配置手机可达的受信任地址，再使用新打印的链接。'
-      : 'If the startup link points to localhost or 127.0.0.1, configure --public-url on your computer with a trusted address reachable from your phone, then use the newly printed link.'
-    const desktop = chinese
-      ? '如果你使用桌面版，且找不到此实例的启动链接，请升级到支持设备配对的 DSH 版本，然后重新扫码。'
-      : 'If you use DSH Desktop and it does not provide a startup link for this instance, update to a DSH version that supports device pairing and scan again.'
-    const html = `<!doctype html>
-<html lang="${lang}">
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${title}</title>
-<style>
-  html { color-scheme: light dark; font: 100%/1.6 system-ui, sans-serif }
-  main { max-width: 36rem; margin: 3rem auto; padding: 0 1.25rem }
-  h1 { font-size: 1.4rem }
-</style>
-<main><h1>${title}</h1><p>${instructions}</p><p>${address}</p><p>${desktop}</p></main>
-</html>`
-    return new Response(request.method === 'HEAD' ? null : html, { headers: {
-      ...pageHeaders, 'Content-Type': 'text/html; charset=utf-8', 'Content-Language': lang, Vary: 'Accept-Language',
-    } })
-  }
-  return { ...pairingEntry, resource }
-}
-
-function isPublishedNavigation(request, authorities) {
-  if (request?.method !== 'GET') return false
-  const { url, headers } = request
-  // The rc.5 resource receives a Fetch Request resolved against a placeholder origin.
-  const target = headers instanceof Headers ? new URL('/beside/arrive', url).href : '/beside/arrive'
-  const header = name => headers instanceof Headers ? headers.get(name) : headers[name]
-  const host = header('host')
-  return url === target && header('origin') == null && header('sec-fetch-mode') === 'navigate' &&
-    header('sec-fetch-dest') === 'document' && header('sec-fetch-site') === 'cross-site' &&
-    typeof host === 'string' && authorities().includes(host.toLowerCase())
-}
-
 /** A public navigation document, identical for every visitor and independent of DSH authentication. */
 export function serveArrival(authorities) {
   return async (req, res, next) => {
-    if (!isPublishedNavigation(req, authorities)) return next()
+    const { headers } = req
+    if (req.method !== 'GET' || req.url !== '/beside/arrive' || headers.origin != null ||
+        headers['sec-fetch-mode'] !== 'navigate' || headers['sec-fetch-dest'] !== 'document' ||
+        headers['sec-fetch-site'] !== 'cross-site' || typeof headers.host !== 'string' ||
+        !authorities().includes(headers.host.toLowerCase())) return next()
     res.writeHead(200, { ...pageHeaders, 'Content-Type': 'text/html; charset=utf-8' })
     res.end(arrivalPage)
   }
@@ -385,9 +345,8 @@ function sendJson(res, status, data, extraHeaders = {}) {
 }
 
 function profilePaths(ctx, config) {
-  const profile = ctx.get?.('profileContext')
-  const baseDir = typeof ctx.get === 'function' ? ctx.get('baseDir') : ctx.baseDir
-  const dir = config.profileDir || profile?.dir || baseDir
+  const profile = ctx.get('profileContext')
+  const dir = config.profileDir || profile?.dir || ctx.get('baseDir')
   const profilePatchPath = !config.profileDir && profile?.patchPath || (dir ? join(dir, 'cordis.patch.yml') : null)
   const dataDir = config.dataDir || (dir ? join(dir, 'plugin-data', 'dsh-beside') : null)
   return { profilePatchPath, dataDir }
@@ -395,7 +354,7 @@ function profilePaths(ctx, config) {
 
 /** Register routes and services before allowing the first listener to open. */
 export function apply(ctx, config = {}) {
-  const routes = createRoutes(ctx)
+  const { webServer } = ctx
   const defaultLoopback = config.allInterfaces !== false || config.publishMdns !== false
   const bridge = createBridge(ctx, { bindLoopback: defaultLoopback, ...config })
   ctx.effect(() => () => bridge.dispose(), 'beside: network bridge')
@@ -409,7 +368,7 @@ export function apply(ctx, config = {}) {
 
   // Same-origin peer proxy registry: mounts `/beside/s/<id>` + `/beside/s/<id>/api/remote.mux`
   // so multi-server switching inside an iOS Home Screen PWA never crosses origins.
-  const endpointProto = new URL(ctx.webServer.getOrigin()).protocol
+  const endpointProto = new URL(webServer.getOrigin()).protocol
   let peersLoad
   let peerWrites = Promise.resolve()
   let peersDisposed = false
@@ -429,7 +388,7 @@ export function apply(ctx, config = {}) {
     const prefix = `/beside/s/${target.id}`
     let selectedTransport
     const upstream = () => (selectedTransport ??= resolvePeerTransport(target))
-    const releaseHttp = routes.register({
+    const releaseHttp = webServer.register({
       kind: 'prefix',
       path: prefix,
       auth: 'required',
@@ -446,7 +405,7 @@ export function apply(ctx, config = {}) {
     }
     peerRoutes.set(target.id, dispose)
     try {
-      releaseUpgrade = routes.registerUpgrade({
+      releaseUpgrade = webServer.registerUpgrade({
         path: `${prefix}/api/remote.mux`,
         auth: 'required',
         handler: async (req, socket, head) => {
@@ -609,7 +568,6 @@ export function apply(ctx, config = {}) {
     const patchConfig = await patchConfigManager.readStatus(isAuthorityLiveTrusted)
     return {
       ...current,
-      ...(routes.legacy ? { loginMode: 'launch-link' } : {}),
       joinCode,
       customAddress: customAddressState(),
       pairedDevices: pairedDevices.list(),
@@ -622,19 +580,17 @@ export function apply(ctx, config = {}) {
     const state = bridge.state()
     const local = state.addresses.map(entry => new URL(`${state.protocol}//${entry.host}:${state.port}`).host)
     const custom = customAddressState()
-    const advertised = webApp?.getAdvertisedUrl()
-    const hosts = [...local, new URL(ctx.webServer.getOrigin()).host]
-    if (advertised) hosts.push(new URL(advertised).host)
+    const hosts = [...local, new URL(webServer.getOrigin()).host, new URL(webApp.getAdvertisedUrl()).host]
     const trusted = hosts.filter(isAuthorityLiveTrusted)
     if (custom?.trusted) trusted.push(custom.authority.toLowerCase())
     return trusted
   }
-  ctx.effect(() => routes.register(routes.legacy ? launchLinkEntry(ctx.connection) : pairingEntry), 'beside: phone entry')
-  ctx.effect(() => routes.register({
+  ctx.effect(() => webServer.register(pairingEntry), 'beside: phone entry')
+  ctx.effect(() => webServer.register({
     kind: 'exact', path: '/beside/arrive', auth: 'anonymous',
     resource: async () => new Response(arrivalPage, { headers: { ...pageHeaders, 'Content-Type': 'text/html; charset=utf-8' } }),
-  }, req => isPublishedNavigation(req, () => arrivalAuthorities(ctx.get?.('webApp')))), 'beside: server navigation')
-  if (!routes.legacy) ctx.inject(['webApp', 'webServer'], scope => {
+  }), 'beside: server navigation')
+  ctx.inject(['webApp', 'webServer'], scope => {
     scope.on('webserver/request', serveArrival(() => arrivalAuthorities(scope.webApp)))
   })
   const switcherCsp = `${pageHeaders['Content-Security-Policy']}; connect-src 'self'; manifest-src 'self'`
@@ -643,7 +599,7 @@ export function apply(ctx, config = {}) {
     ['/beside/servers', 'switcher.html', 'text/html'],
     ['/beside/switcher.js', 'switcher.js', 'text/javascript'],
   ]) {
-    ctx.effect(() => routes.register({
+    ctx.effect(() => webServer.register({
       kind: 'exact', path, auth: 'anonymous',
       resource: async () => new Response(await readFile(new URL(file, import.meta.url)), {
         headers: {
@@ -654,7 +610,7 @@ export function apply(ctx, config = {}) {
       }),
     }), 'beside: ' + file)
   }
-  ctx.effect(() => routes.register({
+  ctx.effect(() => webServer.register({
     kind: 'exact', path: '/beside/jsqr.js', auth: 'anonymous',
     resource: async () => new Response(await readFile(JSQR_URL), {
       headers: {
@@ -665,7 +621,7 @@ export function apply(ctx, config = {}) {
       },
     }),
   }), 'beside: jsqr decoder')
-  ctx.effect(() => routes.register({
+  ctx.effect(() => webServer.register({
     kind: 'exact',
     path: '/beside/state',
     auth: 'required',
@@ -674,7 +630,7 @@ export function apply(ctx, config = {}) {
       return Response.json(await buildStatePayload(), { headers: { 'Cache-Control': 'no-store' } })
     },
   }), 'beside: published addresses')
-  ctx.effect(() => routes.register({
+  ctx.effect(() => webServer.register({
     kind: 'exact',
     path: '/beside/custom-address',
     auth: 'required',
@@ -712,7 +668,7 @@ export function apply(ctx, config = {}) {
   ctx.effect(() => {
     const lifetime = new AbortController()
     let activeProbe
-    const unregister = routes.register({
+    const unregister = webServer.register({
       kind: 'exact',
       path: '/beside/custom-address/test',
       auth: 'required',
@@ -758,7 +714,7 @@ export function apply(ctx, config = {}) {
       unregister()
     }
   }, 'beside: test remote address')
-  ctx.effect(() => routes.register({
+  ctx.effect(() => webServer.register({
     kind: 'exact',
     path: '/beside/peers',
     auth: 'required',
@@ -785,7 +741,7 @@ export function apply(ctx, config = {}) {
       await write
     },
   }), 'beside: peer registry')
-  ctx.effect(() => routes.register({
+  ctx.effect(() => webServer.register({
     kind: 'exact',
     path: '/beside/device-checkin',
     auth: 'required',
@@ -801,7 +757,7 @@ export function apply(ctx, config = {}) {
         body = {}
       }
       try {
-        await pairedDevices.recordCheckin(req, body, endpointProto, routes.legacy)
+        await pairedDevices.recordCheckin(req, body, endpointProto)
       } catch (error) {
         ctx.logger?.warn?.(error)
         sendJson(res, 500, { error: 'checkin-failed' })
@@ -810,7 +766,7 @@ export function apply(ctx, config = {}) {
       sendJson(res, 200, { ok: true })
     },
   }), 'beside: paired device checkin')
-  ctx.effect(() => routes.register({
+  ctx.effect(() => webServer.register({
     kind: 'exact',
     path: '/beside/paired-devices',
     auth: 'required',
@@ -870,7 +826,7 @@ export function apply(ctx, config = {}) {
       sendJson(res, 200, { devices })
     },
   }), 'beside: paired devices')
-  ctx.effect(() => routes.register({
+  ctx.effect(() => webServer.register({
     kind: 'exact',
     path: '/beside/trusted-hosts',
     auth: 'required',

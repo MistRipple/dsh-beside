@@ -22,15 +22,15 @@ function request(issuedAt, { host = HOST, ip = IP } = {}) {
   return { headers: { host, cookie: `${name}=v1.${body}.test-signature`, 'user-agent': 'iPhone Safari/604.1', 'cf-connecting-ip': ip } }
 }
 
-test('rc.5 check-in reads the expiry for the native HTTP and HTTPS cookie audiences', async () => {
+test('check-in records the paired session expiry for both HTTP and HTTPS origins', async () => {
   for (const protocol of ['http:', 'https:']) {
-    const authority = protocol === 'https:' ? `https://${HOST}` : HOST
+    const authority = `${protocol}//${HOST}`
     const hash = createHash('sha256').update(authority).digest('base64url')
     const payload = { version: 1, authority, issuedAt: START, expiresAt: START + TTL }
     const value = Buffer.from(JSON.stringify(payload)).toString('base64url')
-    const req = { headers: { host: HOST, cookie: `dsh-auth-${hash}=v1.${value}.test-signature` } }
+    const req = { headers: { host: HOST, cookie: `dsh-remote-${hash}=v1.${value}.test-signature` } }
     const store = createPairedDeviceStore({ now: () => START })
-    assert.equal(only(await store.recordCheckin(req, PHONE, protocol, true)).expiresAt, START + TTL)
+    assert.equal(only(await store.recordCheckin(req, PHONE, protocol)).expiresAt, START + TTL)
   }
 })
 

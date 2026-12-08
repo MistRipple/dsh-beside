@@ -63,39 +63,36 @@ function mount(state, { desktop = true, language = 'en', respond } = {}) {
   return { render, requests }
 }
 
-const rc5 = { loginMode: 'launch-link', port: 3080, addresses: [lan], joinCode: 'data:image/svg+xml;base64,bGFu', customAddress: custom,
+const snapshot = { port: 3080, addresses: [lan], joinCode: 'data:image/svg+xml;base64,bGFu', customAddress: custom,
   pairedDevices: [{ id: 'seen', customLabel: 'Test phone', source: 'checkin' }, { id: 'old', customLabel: 'Old approval', source: 'approval' }] }
 
-test('rc.5 offers the native sign-in path and clean bookmarks on Desktop and Web', () => {
+test('Desktop and Web show their local and remote pairing codes', () => {
   for (const desktop of [true, false]) {
-    const instance = mount(rc5, { desktop })
+    const instance = mount(snapshot, { desktop })
     const local = instance.render()
-    assert.match(local.text, /private link printed by dsh web/)
-    assert.match(local.text, /grants owner access/)
-    assert.match(local.text, /http:\/\/mac\.local:3080\/beside/)
-    assert.equal(local.images[0].src, rc5.joinCode)
-    assert.match(local.images[0].alt, /signed-in phone/)
-    assert.doesNotMatch(local.text, /Request to pair|Remote connection|Pairing requests|Waiting for a phone|Old approval/)
+    assert.match(local.text, /Request to pair/)
+    assert.ok(local.text.includes('http://mac.local:3080/beside'))
+    assert.equal(local.images[0].src, snapshot.joinCode)
+    assert.match(local.images[0].alt, /Scan with your phone/)
     assert.equal(local.text.includes('Test phone'), desktop)
+    assert.equal(local.text.includes('Old approval'), desktop)
     local.buttons.find(button => button.label === 'Remote').onClick()
     const remote = instance.render()
-    assert.match(remote.text, /already signed in at this remote address/)
+    assert.match(remote.text, /already paired at this address/)
     assert.ok(remote.text.includes(custom.url))
     assert.equal(remote.images[0].src, custom.joinCode)
     assert.deepEqual(instance.requests, [])
   }
 })
 
-test('rc.5 trust setup uses sign-in language in Chinese', () => {
-  const page = mount({ ...rc5, addresses: [], customAddress: { ...custom, trusted: false }, pendingTrust: [lan] }, { language: 'zh' }).render()
-  assert.match(page.text, /dsh web 启动时打印的私密链接/)
-  assert.match(page.text, /添加下方局域网地址并重启 DSH/)
-  assert.doesNotMatch(page.text, /扫码配对|申请配对|配对请求|已配对设备|launchLink\./)
+test('trust setup withholds the pairing QR until the address is trusted', () => {
+  const page = mount({ ...snapshot, joinCode: null, addresses: [], customAddress: { ...custom, trusted: false }, pendingTrust: [lan] }, { language: 'zh' }).render()
+  assert.match(page.text, /trustedHosts/)
   assert.deepEqual(page.images, [])
 })
 
-test('a reachability probe can report the native launch-link challenge', async () => {
-  const instance = mount(rc5)
+test('a remote target can require its own startup link', async () => {
+  const instance = mount(snapshot)
   instance.render().buttons.find(button => button.label === 'Test connection').onClick()
   await new Promise(resolve => setImmediate(resolve))
   assert.match(instance.render().text, /DSH responded in 12 ms\. Initial sign-in requires its private Web startup link/)
@@ -106,7 +103,7 @@ test('a reachability probe can report the native launch-link challenge', async (
 test('alpha panel preserves a failed edit and confirms removal of a record separately from sign-out', async () => {
   const phone = { id: 'phone', defaultLabel: 'iPhone', source: 'checkin' }
   let available = false
-  const { render } = mount({ port: 3080, loginMode: 'pairing', pairedDevices: [phone] }, {
+  const { render } = mount({ port: 3080, pairedDevices: [phone] }, {
     language: 'zh',
     respond(_url, { body }) {
       if (!available) return { ok: false, status: 503 }
@@ -140,13 +137,7 @@ test('alpha panel preserves a failed edit and confirms removal of a record separ
   assert.match(render().text, /暂未记录已配对设备/)
 })
 
-test('pairing-capable snapshots retain native pairing, including snapshots predating loginMode', () => {
-  for (const loginMode of [undefined, 'pairing']) {
-    const page = mount({ ...rc5, loginMode }).render()
-    assert.match(page.text, /Request to pair/)
-    assert.match(page.text, /Pairing requests/)
-    assert.ok(page.text.includes('Old approval'))
-    assert.doesNotMatch(page.text, /private Web startup link|private link printed by dsh web/)
-  }
-  assert.doesNotMatch(mount(null).render().text, /Request to pair|Pairing requests|private link printed by dsh web/)
+test('Desktop shows pairing requests once the initial snapshot is available', () => {
+  assert.doesNotMatch(mount(null).render().text, /Pairing requests/)
+  assert.match(mount(snapshot).render().text, /Pairing requests/)
 })

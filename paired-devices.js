@@ -13,7 +13,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import { dshRemoteCookieNames, legacyBrowserCookieName } from './proxy.js'
+import { dshRemoteCookieNames } from './proxy.js'
 
 const MAX_DEVICES = 64
 const ACTIVE_WINDOW_MS = 5 * 60 * 1000
@@ -51,14 +51,13 @@ function findCookieValue(cookieHeader, names) {
  * Extract only the non-secret JSON metadata (`authority`, `issuedAt`, `expiresAt`)
  * from a DSH remote cookie payload on an already-authenticated request.
  */
-export function extractCookieSessionMeta(req, serverProtocol = 'http:', legacyLogin = false) {
+export function extractCookieSessionMeta(req, serverProtocol = 'http:') {
   const host = typeof req?.headers?.host === 'string' ? req.headers.host : ''
   const rawCookieHeader = req?.headers?.cookie
   const cookieStr = Array.isArray(rawCookieHeader) ? rawCookieHeader.join('; ') : String(rawCookieHeader ?? '')
   if (!host || !cookieStr) return null
 
-  const candidateNames = legacyLogin ? [legacyBrowserCookieName(host, serverProtocol)] : dshRemoteCookieNames(host, serverProtocol)
-  const rawValue = findCookieValue(cookieStr, candidateNames)
+  const rawValue = findCookieValue(cookieStr, dshRemoteCookieNames(host, serverProtocol))
   if (!rawValue) return null
 
   const parts = rawValue.split('.')
@@ -158,7 +157,7 @@ async function readLedger(filePath, time) {
         lastSeenAt: Number.isSafeInteger(row.lastSeenAt) ? row.lastSeenAt : null,
         source: row.source === 'approval' ? 'approval' : 'checkin',
       }
-      if (time != null && shouldPrune(device, time)) {
+      if (shouldPrune(device, time)) {
         result.pruned = true
       } else if (!seen.has(row.id) && result.rows.length < MAX_DEVICES) {
         seen.add(row.id)
@@ -170,10 +169,6 @@ async function readLedger(filePath, time) {
     if (error.code === 'ENOENT') return result
     throw error
   }
-}
-
-export async function loadPairedDevices(filePath) {
-  try { return (await readLedger(filePath)).rows } catch { return [] }
 }
 
 export async function savePairedDevices(filePath, rows) {
@@ -295,10 +290,10 @@ export function createPairedDeviceStore(options = {}) {
     return flushAndList()
   }
 
-  async function recordCheckin(req, body = {}, serverProtocol = 'http:', legacyLogin = false) {
+  async function recordCheckin(req, body = {}, serverProtocol = 'http:') {
     await load()
     const currentNow = prune()
-    const meta = extractCookieSessionMeta(req, serverProtocol, legacyLogin)
+    const meta = extractCookieSessionMeta(req, serverProtocol)
     if (meta && meta.expiresAt <= currentNow) return flushAndList()
     const uaInfo = parseUserAgent(req?.headers?.['user-agent'], Boolean(body?.standalone))
     const authority = typeof req?.headers?.host === 'string' ? req.headers.host.trim().toLowerCase() : ''

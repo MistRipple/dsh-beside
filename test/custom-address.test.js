@@ -139,8 +139,7 @@ test('custom-address route validates, persists, checks trust, and feeds cross-si
   const effects = []
   const requestHooks = []
   const ctx = {
-    connection: { admit() {} },
-    get: key => ({ baseDir: dir, 'connection.authentication': { authenticate() {} } })[key],
+    get: key => key === 'baseDir' ? dir : undefined,
     webServer: {
       getOrigin: () => 'http://127.0.0.1:51235',
       register(route) {
@@ -237,8 +236,7 @@ test('apply uses ctx.get("baseDir") instead of accessing uninjected ctx.baseDir 
 
   const effects = []
   const ctx = {
-    get: key => ({ baseDir: dir, 'connection.authentication': { authenticate() {} } })[key],
-    connection: { admit() {} },
+    get: key => key === 'baseDir' ? dir : undefined,
     get baseDir() { throw new Error('cannot get property "baseDir" without inject') },
     webServer: { getOrigin: () => 'http://127.0.0.1:51236', register: () => () => {} },
     logger: { warn() {} },

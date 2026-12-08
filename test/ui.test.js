@@ -55,7 +55,11 @@ function mountHeader(loc, extra = {}) {
       baseURI: extra.baseURI ?? `${loc.protocol}//${loc.host}/`,
       body: {},
       head: { appendChild: el => appendedStyles.push(el) },
-      createElement: tag => ({ tag, attrs: {}, setAttribute(k, v) { this.attrs[k] = v }, textContent: '' }),
+      createElement: tag => ({
+        tag, attrs: {}, textContent: '',
+        setAttribute(k, v) { this.attrs[k] = v },
+        remove() { const i = appendedStyles.indexOf(this); if (i !== -1) appendedStyles.splice(i, 1) },
+      }),
       querySelector: sel => sel === '[data-conversation-header-corner]' ? fakeCorner : null,
     },
   }, {
@@ -87,6 +91,7 @@ test('mobile client registers top-right header server switcher with clean hostna
     assert.deepEqual(hostSpan.children, [expectedText])
     assert.ok(appendedStyles.some(el => el.attrs['data-beside-header-style'] === ''))
     cleanup()
+    assert.equal(appendedStyles.length, 0, 'unmount restores the host page styles')
   }
 })
 

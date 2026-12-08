@@ -20,31 +20,11 @@ window.__ModuleLoader__.load({
       switchServers: 'Switch server',
       openServerList: 'Open server list',
       serverSwitchDesc: 'Switch between multiple DSH servers in one tab. Each server manages its own sign-in and sessions.',
-      currentServer: 'Current server',
       subtitle: 'Open the sessions on this computer from your phone over local Wi-Fi or a remote address.',
       loading: 'Checking addresses…',
-      'launchLink.subtitle': 'Open a saved phone session or find out how to sign in for the first time.',
-      'launchLink.qrTitle': 'Reopen on a signed-in phone',
-      'launchLink.remoteQrTitle': 'Reopen on a signed-in phone',
-      'launchLink.qrHint': 'Scan in the phone browser already signed in at this local address.',
-      'launchLink.remoteQrHint': 'Scan in the phone browser already signed in at this remote address.',
-      'launchLink.pendingTrustHint': 'Add a local address below and restart DSH to make the address available to your phone.',
-      'launchLink.remoteUntrustedHint': 'Add {authority} to connection.trustedHosts in this profile and restart DSH to enable this address.',
-      'launchLink.trustAddedNotice': 'Address added. Restart DSH to apply the change.',
-      'launchLink.pairedTitle': 'Phone browsers',
-      'launchLink.pairedEmpty': 'Signed-in phone browsers appear here when they open DSH.',
-      'launchLink.pairedIdle': 'Signed in',
-      'launchLink.pairedAt': 'Signed in {time}',
-      'launchLink.pairedNote': 'Removing an entry clears its activity record. To sign out, clear DSH site data on that phone.',
-      launchSignInTitle: 'Sign in on a new phone',
-      launchDesktopSignIn: 'If Desktop provides no private startup link for this instance, use a DSH release with device pairing to sign in a new phone.',
-      launchWebSignIn: 'For a Web instance, open the private link printed by dsh web on your own phone. If it points to localhost, configure --public-url with a trusted HTTPS address your phone can reach.',
-      launchPrivateHint: 'The private startup link grants owner access. Keep it private. Once sessions open, bookmark the clean address or add it to your Home Screen.',
-      launchBookmarkHint: 'For later visits, use the same browser, protocol, hostname and port you used to sign in.',
       remoteTestLaunchLink: 'DSH responded in {ms} ms. Initial sign-in requires its private Web startup link.',
       retry: 'Retry',
       readFailed: 'Could not load the current addresses. Check the connection and retry.',
-      readFailedHttp: 'Could not load the current addresses (HTTP {status}).',
       addressesTitle: 'Phone access',
       otherAddresses: 'Other local addresses',
       noAddresses: 'No address is available yet. Check the computer’s network connection, then refresh.',
@@ -54,7 +34,6 @@ window.__ModuleLoader__.load({
       copying: 'Copying…',
       copied: 'Copied',
       copyFailed: 'Could not copy the address. Select the address and copy it manually.',
-      copyAddress: 'Copy {url}',
       qrTitle: 'Scan with your phone',
       qrHint: 'Connect to the same Wi-Fi and scan. On a new phone, tap “Request to pair”. A browser already paired at this address opens your sessions directly.',
       pendingTrustTitle: 'Enable phone access',
@@ -171,31 +150,11 @@ window.__ModuleLoader__.load({
       switchServers: '切换服务器',
       openServerList: '打开服务器列表',
       serverSwitchDesc: '在同一标签页切换多台 DSH 服务器，每台独立管理登录与会话记录。',
-      currentServer: '当前服务器',
       subtitle: '用手机扫码或通过远程地址访问本台电脑的 DSH 会话。',
       loading: '正在检查可用地址…',
-      'launchLink.subtitle': '在已登录的手机上打开会话，或查看首次登录方式。',
-      'launchLink.qrTitle': '在已登录的手机上打开',
-      'launchLink.remoteQrTitle': '在已登录的手机上打开',
-      'launchLink.qrHint': '使用已在此局域网地址登录的手机浏览器扫码打开。',
-      'launchLink.remoteQrHint': '使用已在此远程地址登录的手机浏览器扫码打开。',
-      'launchLink.pendingTrustHint': '添加下方局域网地址并重启 DSH，手机即可访问该地址。',
-      'launchLink.remoteUntrustedHint': '请将 {authority} 加入当前 profile 的 connection.trustedHosts 并重启 DSH，使此地址生效。',
-      'launchLink.trustAddedNotice': '已添加地址，重启 DSH 后生效。',
-      'launchLink.pairedTitle': '手机浏览器',
-      'launchLink.pairedEmpty': '已登录的手机浏览器打开 DSH 后会出现在这里。',
-      'launchLink.pairedIdle': '已登录',
-      'launchLink.pairedAt': '登录于 {time}',
-      'launchLink.pairedNote': '移除条目仅清除此处的活动记录。要退出登录，请在对应手机上清除 DSH 站点数据。',
-      launchSignInTitle: '在新手机上登录',
-      launchDesktopSignIn: '如果桌面端未提供此实例的私密启动链接，请使用支持设备配对的 DSH 版本来登录新手机。',
-      launchWebSignIn: '对于 Web 实例，请在自己的手机上打开 dsh web 启动时打印的私密链接。如果链接指向 localhost，请用 --public-url 设置手机可访问且受信任的 HTTPS 地址。',
-      launchPrivateHint: '私密启动链接授予所有者权限，请妥善保管。进入会话后，可收藏不含凭据的地址或将其添加到主屏幕。',
-      launchBookmarkHint: '再次访问时，请使用登录时的浏览器、协议、主机名和端口。',
       remoteTestLaunchLink: 'DSH 已响应（{ms} 毫秒）。首次登录需要 Web 服务的私密启动链接。',
       retry: '重试',
       readFailed: '无法读取当前地址，请检查连接后重试。',
-      readFailedHttp: '无法读取当前地址（HTTP {status}）。',
       addressesTitle: '访问地址',
       otherAddresses: '其他局域网地址',
       noAddresses: '当前没有可用地址。请检查电脑的网络连接与 trustedHosts 配置，然后刷新。',
@@ -205,7 +164,6 @@ window.__ModuleLoader__.load({
       copying: '复制中…',
       copied: '已复制',
       copyFailed: '复制失败，请选中地址手动复制。',
-      copyAddress: '复制 {url}',
       qrTitle: '手机扫码打开',
       qrHint: '手机连上同一 Wi-Fi 后扫码。第一次打开时点「申请配对」。用已在此地址配对的浏览器扫码，可直接进入会话。',
       pendingTrustTitle: '开启手机访问',
@@ -491,10 +449,9 @@ window.__ModuleLoader__.load({
         max-width: 720px;
         min-width: 0;
       }
-      .beside h1, .beside h2, .beside h3, .beside p, .beside ol { margin: 0; }
+      .beside h1, .beside h2, .beside p, .beside ol { margin: 0; }
       .beside h1 { font-size: 20px; font-weight: 500; line-height: 28px; color: var(--dsw-alias-label-primary); }
       .beside h2 { font-size: 14px; font-weight: 500; line-height: 20px; color: var(--dsw-alias-label-primary); }
-      .beside h3 { font-size: 13px; font-weight: 500; line-height: 20px; color: var(--dsw-alias-label-primary); }
 
       .beside .beside-page-head {
         display: flex;
@@ -681,23 +638,6 @@ window.__ModuleLoader__.load({
       .beside .beside-badge[data-tone='error'] {
         background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 12%, transparent);
         color: var(--dsw-alias-state-error-primary);
-      }
-      .beside .beside-check {
-        display: inline-flex;
-        align-items: center;
-        gap: 7px;
-        font-size: 12.5px;
-        color: var(--dsw-alias-label-secondary);
-        cursor: pointer;
-        user-select: none;
-      }
-      .beside .beside-check input { margin: 0; accent-color: var(--dsw-alias-state-business-primary); }
-      .beside .beside-tunnel-actions {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px 12px;
-        flex-wrap: wrap;
       }
       .beside .beside-btn-group {
         display: flex;
@@ -1101,7 +1041,6 @@ window.__ModuleLoader__.load({
       const targetTitle = `${t('switchServers')} (${shortName})`
       const markReturn = () => {
         try {
-          sessionStorage.removeItem('beside.switcher.home')
           sessionStorage.setItem('beside.switcher.activePeer', activeProxyPeerId(globalThis.location) || '')
           if (new URL(href).origin === globalThis.location?.origin) {
             sessionStorage.setItem('beside.switcher.canBack', '1')
@@ -1256,12 +1195,10 @@ window.__ModuleLoader__.load({
       const [target, setTarget] = React.useState(null)
       React.useLayoutEffect(() => {
         try { sessionStorage.removeItem('beside.switcher.home') } catch { /* Ignore storage restrictions. */ }
-        if (!document.querySelector('style[data-beside-header-style]')) {
-          const styleEl = document.createElement('style')
-          styleEl.setAttribute('data-beside-header-style', '')
-          styleEl.textContent = headerSwitchStyles
-          document.head.appendChild(styleEl)
-        }
+        const styleEl = document.createElement('style')
+        styleEl.setAttribute('data-beside-header-style', '')
+        styleEl.textContent = headerSwitchStyles
+        document.head.appendChild(styleEl)
         const releaseGestures = installMobileGestureGuard()
         const isStandalone = () => Boolean(
           globalThis.window?.matchMedia?.('(display-mode: standalone)')?.matches ||
@@ -1307,6 +1244,7 @@ window.__ModuleLoader__.load({
           document.removeEventListener?.('visibilitychange', onVisibility)
           observer.disconnect()
           releaseGestures()
+          styleEl.remove()
         }
       }, [])
       return target && createPortal(h(ServerSwitch, { t, inHeader: true }), target)
@@ -1426,12 +1364,11 @@ window.__ModuleLoader__.load({
       return { copyState, copy }
     }
 
-    function CopyButton({ value, t, variant = 'default' }) {
+    function CopyButton({ value, t }) {
       const { copyState, copy } = useCopyAction(value)
       const label = copyState === 'copied' ? t('copied') : copyState === 'copying' ? t('copying') : t('copy')
       return h('div', { className: 'beside-copy-wrap' },
         h(ControlButton, {
-          variant,
           className: 'beside-copy',
           onClick: copy,
           disabled: copyState === 'copying',
@@ -2060,25 +1997,10 @@ window.__ModuleLoader__.load({
         h('div', { className: 'beside-card' }, content))
     }
 
-    function LaunchLinkInstructions({ t }) {
-      return h('section', { className: 'beside-section' },
-        h('div', { className: 'beside-section-head' }, h('h2', null, t('launchSignInTitle'))),
-        h('div', { className: 'beside-card beside-card-pad', style: { display: 'grid', gap: '8px' } },
-          DESKTOP && h('p', { className: 'beside-muted' }, t('launchDesktopSignIn')),
-          h('p', { className: 'beside-muted' }, t('launchWebSignIn')),
-          h('p', { className: 'beside-caption' }, t('launchPrivateHint')),
-          h('p', { className: 'beside-caption' }, t('launchBookmarkHint'))))
-    }
-
     function BesidePanel(props) {
       const embedded = Boolean(props.embedded)
       const [state, setState] = React.useState(null)
-      const launchLink = state?.loginMode === 'launch-link'
-      const translate = props.t ?? fallbackTranslate
-      const t = launchLink ? (key) => {
-        const variant = `launchLink.${key}`
-        return translate(Object.hasOwn(EN, variant) ? variant : key)
-      } : translate
+      const t = props.t ?? fallbackTranslate
       const [error, setError] = React.useState(null)
       const [busy, setBusy] = React.useState(true)
       const [remoteConnection, setRemoteConnection] = React.useState(props.remoteConnection ?? null)
@@ -2199,25 +2121,20 @@ window.__ModuleLoader__.load({
           .catch(() => {})
       }, [handlePairedChange])
 
-      const rows = deviceRows ?? state?.pairedDevices
-      const devices = launchLink && Array.isArray(rows)
-        ? rows.filter(row => row.source !== 'approval')
-        : rows
-      const hasPairedDevices = Boolean(devices?.length > 0)
-      const showPairing = state ? !launchLink : Boolean(remoteConnection)
+      const devices = deviceRows ?? state?.pairedDevices
+      const showPairing = Boolean(state || remoteConnection)
 
       const body = h('div', { className: 'beside-stack' },
         embedded && h('div', { className: 'beside-section-head' },
           h('h2', null, t('addressesTitle')),
           h('div', { className: 'beside-head-actions' }, statusPill, refreshAction)),
         !DESKTOP && h(ServerSwitch, { t }),
-        launchLink && h(LaunchLinkInstructions, { t }),
         addressContent,
         DESKTOP && showPairing && props.approval ? h(props.approval, { remoteConnection, t, onApproved: handleApproved }) : null,
         DESKTOP && state && h(PairedDevicesSection, { devices, onDevicesChange: handlePairedChange, refreshFailed, t }),
         DESKTOP && state && h(CustomAddressSection, { state, onStateChange: setState, t }),
         DESKTOP && state && h(TrustedHostsSection, { state, onStateChange: setState, t }),
-        showPairing && h(StepsGroup, { t, canReview: DESKTOP && Boolean(remoteConnection), collapsible: hasPairedDevices }))
+        showPairing && h(StepsGroup, { t, canReview: DESKTOP && Boolean(remoteConnection), collapsible: Boolean(devices?.length) }))
 
       if (embedded) {
         return h('div', { className: 'beside beside-embedded' }, h('style', null, styles), body)

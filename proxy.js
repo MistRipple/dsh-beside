@@ -126,8 +126,8 @@ function blockedPeerRedirect(location, rawUrl, prefix) {
   return 'redirect'
 }
 
-// rc.5 signs HTTP sessions for the authority and HTTPS sessions for the origin.
-export function legacyBrowserCookieName(host, protocol) {
+// DSH token authentication scopes HTTP cookies to the authority and HTTPS cookies to the origin.
+function tokenCookieName(host, protocol) {
   if (!host) return null
   try {
     const url = new URL(`${protocol}//${host}`)
@@ -138,8 +138,8 @@ export function legacyBrowserCookieName(host, protocol) {
 
 function primaryCookieNames(req, serverProtocol) {
   const host = req.headers.host
-  return [...dshRemoteCookieNames(host, serverProtocol), legacyBrowserCookieName(host, 'http:'),
-    legacyBrowserCookieName(host, 'https:'), 'CF_Authorization', 'CF_AppSession', 'CF_Binding'].filter(Boolean)
+  return [...dshRemoteCookieNames(host, serverProtocol), tokenCookieName(host, 'http:'),
+    tokenCookieName(host, 'https:'), 'dsh-desktop-session', 'CF_Authorization', 'CF_AppSession', 'CF_Binding'].filter(Boolean)
 }
 
 export function isHttpsIncomingRequest(req) {

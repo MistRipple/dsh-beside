@@ -1,6 +1,5 @@
 const directoryKey = 'beside.servers.v1'
 const homeLabelKey = 'beside.servers.homeLabel.v1'
-const homeKey = 'beside.switcher.home'
 const canBackKey = 'beside.switcher.canBack'
 const activePeerKey = 'beside.switcher.activePeer'
 const SVG_NS = 'http://www.w3.org/2000/svg'
@@ -534,23 +533,13 @@ export function createPeerDirectory({ root, read, write, request, onChange, onSt
 function start() {
   const root = new URL('../', location.href).href
   const home = new URL('beside/servers', root).href
-  const source = new URLSearchParams(location.hash.slice(1)).get('open')
   if (location.pathname.endsWith('/beside/arrive')) {
-    // Only remember a return link from the picker that actually opened this page.
-    // The destination of this automatic navigation is always this DSH instance.
-    if (source === null) {
+    if (new URLSearchParams(location.hash.slice(1)).has('open')) {
+      location.replace(root)
+    } else {
       try { sessionStorage.setItem(canBackKey, '1') } catch { /* Storage unavailable. */ }
       location.replace(home)
-      return
     }
-    try {
-      sessionStorage.removeItem(homeKey)
-      if (source === new URL('beside/servers', serverRoot(source)).href &&
-          (source === home || new URL(document.referrer).origin === new URL(source).origin)) {
-        sessionStorage.setItem(homeKey, source)
-      }
-    } catch { /* Native chat remains usable when the browser blocks storage or referrers. */ }
-    location.replace(root)
     return
   }
 
@@ -649,7 +638,6 @@ function start() {
     clearSwitchFeedback()
     try {
       sessionStorage.removeItem(canBackKey)
-      sessionStorage.removeItem(homeKey)
       sessionStorage.setItem(activePeerKey, peerId)
     } catch { /* Ignore storage restrictions. */ }
   }

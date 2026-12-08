@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import net from 'node:net'
-import { createBridge, openListener, apply, isRoutableLanIpv4 } from '../index.js'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Readable } from 'node:stream'
+import { createBridge, openListener, apply, inject, isRoutableLanIpv4, pairingEntry } from '../index.js'
 
 test('isRoutableLanIpv4 filters loopback, link-local, multicast, and proxy TUN fake-IP ranges', () => {
   assert.equal(isRoutableLanIpv4('192.168.31.236'), true)
@@ -117,28 +121,60 @@ test('forwards bytes through a real loopback splice and closes both sides', asyn
   await new Promise((resolve) => upstream.close(resolve))
 })
 
-test('registers both resources for the lifetime of the owning Cordis context', async () => {
+test('declares native route authentication and uses the owning profile for its patch and peer registry', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-beside-profile-'))
+  const patchPath = join(dir, 'profile-overrides.yml')
+  await writeFile(patchPath, '# profile overrides\n')
   const routes = new Map()
+  const upgrades = new Map()
   const effects = []
+  t.after(async () => {
+    for (const release of effects.reverse()) await release()
+    assert.equal(routes.size, 0)
+    assert.equal(upgrades.size, 0)
+    await rm(dir, { recursive: true, force: true })
+  })
+  function register(table, route) {
+    table.set(route.path, route)
+    return () => table.delete(route.path)
+  }
   const ctx = {
-    ...context(),
-    connection: { admit() {} },
-    get: key => key === 'connection.authentication' ? { authenticate() {} } : undefined,
+    ...context(new Set(['office.example.test'])),
+    get: key => key === 'profileContext' ? { dir, patchPath } : undefined,
     webServer: {
       getOrigin: () => 'http://127.0.0.1:43123',
-      register(route) {
-        routes.set(route.path, route)
-        return () => routes.delete(route.path)
-      },
+      register: route => register(routes, route),
+      registerUpgrade: route => register(upgrades, route),
     },
     effect: acquire => effects.push(acquire()),
     inject() {},
     provide() {},
   }
-  await apply(ctx, { allInterfaces: false, publishMdns: false })
-  assert.equal(routes.get('/beside/state').auth, 'required')
+  assert.ok(inject.includes('connection.authentication'))
+  await apply(ctx, { allInterfaces: false, publishMdns: false, publicUrl: 'https://office.example.test/' })
+  assert.equal(routes.get('/beside'), pairingEntry)
+  const publicPaths = ['/beside', '/beside/arrive', '/beside/servers', '/beside/switcher.js', '/beside/jsqr.js']
+  for (const path of publicPaths) assert.equal(routes.get(path)?.auth, 'anonymous', path)
+  for (const [path, route] of routes) {
+    if (!publicPaths.includes(path)) assert.equal(route.auth, 'required', path)
+  }
   const response = await routes.get('/beside/state').resource()
-  assert.equal((await response.json()).joinCode, null)
-  for (const release of effects.reverse()) await release()
-  assert.equal(routes.size, 0)
+  const state = await response.json()
+  assert.equal(state.joinCode, null)
+  assert.equal(state.customAddress.trusted, true)
+  assert.equal(state.profilePatchPath, patchPath)
+
+  const root = 'https://other.example.test/'
+  const request = Readable.from([Buffer.from(JSON.stringify({ action: 'add', url: root }))])
+  request.method = 'POST'
+  let reply
+  await routes.get('/beside/peers').handler(request, {
+    writeHead(status) { assert.equal(status, 200) },
+    end(body) { reply = JSON.parse(body) },
+  })
+  const [{ id, proxyPath }] = reply.peers
+  const stored = JSON.parse(await readFile(join(dir, 'plugin-data/dsh-beside/peers.json'), 'utf8'))
+  assert.deepEqual(stored, [{ id, root, label: 'other.example.test' }])
+  assert.equal(routes.get(`/beside/s/${id}`).auth, 'required')
+  assert.equal(upgrades.get(`${proxyPath}api/remote.mux`).auth, 'required')
 })

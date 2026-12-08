@@ -168,8 +168,7 @@ test('/beside/trusted-hosts enforces desktop loopback, backs up cordis.patch.yml
   const routes = new Map()
   const effects = []
   const ctx = {
-    get: key => ({ baseDir: dir, 'connection.authentication': { authenticate() {} } })[key],
-    connection: { admit() {} },
+    get: key => key === 'baseDir' ? dir : undefined,
     webServer: {
       getOrigin: () => 'http://127.0.0.1:51240',
       register(route) {
