@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
@@ -114,18 +114,115 @@ test('paired device store merges approval with check-in, persists remarks, and c
   assert.equal(afterCheckin[0].active, true)
   assert.equal(afterCheckin[0].expired, false)
 
-  // 3. Reload from disk after expiry -> marked expired and cleared on demand
-  clock += 120_000
+  // 3. The first load at the exact expiry clears the saved check-in and its remark.
+  clock += 60_000
   const reloaded = createPairedDeviceStore({ storagePath, now: () => clock })
   await reloaded.ensureLoaded()
-  const list = reloaded.list()
-  assert.equal(list.length, 1)
-  assert.equal(list[0].label, '我的 iPhone')
-  assert.equal(list[0].expired, true)
-  assert.equal(list[0].active, false)
+  assert.deepEqual(reloaded.list(), [])
+  assert.deepEqual(JSON.parse(await readFile(storagePath, 'utf8')), [])
+  assert.deepEqual(await reloaded.clearExpired(), [])
+})
 
-  const cleared = await reloaded.clearExpired()
-  assert.equal(cleared.length, 0)
+test('loading a legacy ledger removes expired rows before applying the cap and keeps offline devices and unknown deadlines', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-beside-legacy-expiry-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const storagePath = join(dir, 'devices.json')
+  const now = 1_750_000_000_000
+  const old = now - 30 * 86_400_000
+  const expired = Array.from({ length: 64 }, (_, i) => ({ id: `expired-${i}`, expiresAt: now, customLabel: 'Past session' }))
+  const keep = [
+    { id: 'idle', customLabel: 'Office phone', expiresAt: now + 1, lastSeenAt: old },
+    { id: 'legacy', lastSeenAt: old },
+    { id: 'unknown', expiresAt: null, lastSeenAt: old },
+  ]
+  await writeFile(storagePath, JSON.stringify([...expired, ...keep]))
+  const store = createPairedDeviceStore({ storagePath, now: () => now })
+  await store.ensureLoaded()
+  assert.deepEqual(store.list().map(row => [row.id, row.active, row.expired]), keep.map(row => [row.id, false, false]))
+  assert.equal(store.list()[0].label, 'Office phone')
+  assert.deepEqual(JSON.parse(await readFile(storagePath, 'utf8')).map(row => row.id), keep.map(row => row.id))
+
+  const saved = await stat(storagePath)
+  await store.pruneExpired()
+  await store.clearExpired()
+  assert.equal((await stat(storagePath)).ino, saved.ino, 'clean reads and sweeps should not rewrite the ledger')
+})
+
+test('expiry during activity cannot be undone by an older check-in racing a fresh pairing', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-beside-expiry-race-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const storagePath = join(dir, 'devices.json')
+  const host = 'dsh.example.com'
+  const body = { installationId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }
+  let now = 1_750_000_000_000
+  const store = createPairedDeviceStore({ storagePath, now: () => now })
+  function request(issuedAt, expiresAt) {
+    const cookie = makeDummyDshCookie(host, { version: 1, authority: `http://${host}`, issuedAt, expiresAt })
+    return { headers: { host, cookie } }
+  }
+  const stale = request(now, now + 1000)
+  const [first] = await store.recordCheckin(stale, body)
+  await store.renameDevice(first.id, 'Expired session')
+  now += 1000
+  assert.deepEqual(store.list(), [])
+  assert.equal(await store.renameDevice(first.id, 'Late rename'), null)
+  assert.deepEqual(await store.recordCheckin(stale, body), [])
+  assert.deepEqual(JSON.parse(await readFile(storagePath, 'utf8')), [])
+
+  const fresh = request(now, now + 5000)
+  await Promise.all([store.pruneExpired(), store.recordCheckin(fresh, body), store.recordCheckin(stale, body)])
+  const [paired] = store.list()
+  assert.equal(paired.id, first.id)
+  assert.equal(paired.customLabel, '')
+  assert.equal(paired.pairedAt, now)
+  assert.equal(paired.expiresAt, now + 5000)
+  const reloaded = createPairedDeviceStore({ storagePath, now: () => now })
+  await reloaded.ensureLoaded()
+  assert.deepEqual(reloaded.list(), [paired])
+})
+
+test('startup tolerates an unreadable ledger and mutations wait for recovery at the same path', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-beside-ledger-recovery-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const storagePath = join(dir, 'devices.json')
+  const store = createPairedDeviceStore({ storagePath, now: () => 1000 })
+  for (const damaged of ['[{"id":', '{"unexpected":true}']) {
+    await writeFile(storagePath, damaged)
+    await store.ensureLoaded()
+    assert.deepEqual(store.list(), [])
+    await assert.rejects(store.pruneExpired())
+    await assert.rejects(store.recordApproval({ code: 'TEST' }))
+    assert.equal(await readFile(storagePath, 'utf8'), damaged)
+  }
+
+  await savePairedDevices(storagePath, [{ id: 'expired', expiresAt: 1000 }, { id: 'phone', customLabel: 'My phone' }])
+  await store.ensureLoaded()
+  assert.deepEqual(store.list().map(row => [row.id, row.label]), [['phone', 'My phone']])
+  assert.deepEqual(JSON.parse(await readFile(storagePath, 'utf8')).map(row => row.id), ['phone'])
+  assert.equal((await store.renameDevice('phone', 'Restored phone'))[0].label, 'Restored phone')
+})
+
+test('a failed expiry write keeps the live view clean and retries the current snapshot', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-beside-expiry-error-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const storagePath = join(dir, 'devices.json')
+  const backup = join(dir, 'saved.json')
+  let now = 1000
+  await savePairedDevices(storagePath, [{ id: 'gone', expiresAt: 1001 }, { id: 'live' }])
+  const store = createPairedDeviceStore({ storagePath, now: () => now })
+  await store.ensureLoaded()
+  await rename(storagePath, backup)
+  await mkdir(storagePath) // The atomic rename now fails, even for a privileged test runner.
+  now++
+  assert.deepEqual(store.list().map(row => row.id), ['live'])
+  await assert.rejects(store.pruneExpired(), { syscall: 'rename' })
+  await assert.rejects(store.renameDevice('live', 'Saved on retry'), { syscall: 'rename' })
+  assert.deepEqual((await readdir(dir)).sort(), ['devices.json', 'saved.json'])
+  await rmdir(storagePath)
+  await rename(backup, storagePath)
+
+  await store.ensureLoaded()
+  assert.deepEqual(JSON.parse(await readFile(storagePath, 'utf8')).map(row => [row.id, row.customLabel]), [['live', 'Saved on retry']])
 })
 
 test('simultaneous check-ins persist both installations across a restart', async (t) => {
@@ -144,15 +241,21 @@ test('simultaneous check-ins persist both installations across a restart', async
   assert.deepEqual(reloaded.list(), store.list())
 })
 
-test('unmatched approvals leave the list after the matching window and named ones can be cleared', async () => {
+test('an automatic sweep keeps the expired named approval until manual cleanup', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-beside-approval-expiry-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const storagePath = join(dir, 'devices.json')
   let clock = 1_750_000_000_000
-  const store = createPairedDeviceStore({ now: () => clock })
+  const store = createPairedDeviceStore({ storagePath, now: () => clock })
   const [named] = await store.recordApproval({ code: 'FIRST' })
   await store.renameDevice(named.id, '待连接的手机')
   await store.recordApproval({ code: 'SECOND' })
-  clock += 6 * 60_000
-  assert.deepEqual(store.list().map(row => [row.label, row.expired, row.active]), [['待连接的手机', true, false]])
+  clock += 5 * 60_000
+  const remaining = await store.pruneExpired()
+  assert.deepEqual(remaining.map(row => [row.label, row.expired, row.active]), [['待连接的手机', true, false]])
+  assert.deepEqual(JSON.parse(await readFile(storagePath, 'utf8')).map(row => row.id), [named.id])
   assert.deepEqual(await store.clearExpired(), [])
+  assert.deepEqual(JSON.parse(await readFile(storagePath, 'utf8')), [])
 })
 
 test('paired-devices and device-checkin routes require auth and feed /beside/state', async (t) => {

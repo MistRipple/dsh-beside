@@ -161,7 +161,7 @@ test('only checked-in devices count and show activity and expiry', () => {
   const text = node => typeof node === 'string' ? [node] : (node?.children ?? []).flatMap(text)
   const [header, card] = section.children
   assert.ok(text(header).includes('1'))
-  for (const [id, status] of [['waiting', 'Awaiting device'], ['stale', 'Expired'], ['device', 'Active']]) {
+  for (const [id, status] of [['waiting', 'Awaiting device'], ['stale', 'Expired'], ['device', 'Recently active']]) {
     const labels = text(card.children.find(row => row.props?.key === id))
     assert.ok(labels.includes(status))
     assert.equal(labels.some(label => label.includes('Last active')), id === 'device')

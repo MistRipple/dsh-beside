@@ -10,8 +10,8 @@
  * Security boundary: raw cookies and HMAC signatures are never read, hashed,
  * persisted, or returned.
  */
-import { createHash } from 'node:crypto'
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { dshRemoteCookieNames, legacyBrowserCookieName } from './proxy.js'
 
@@ -122,17 +122,27 @@ function cleanLabel(value) {
   return value.trim().slice(0, 80)
 }
 
-export async function loadPairedDevices(filePath) {
-  if (!filePath) return []
+// A pending approval has its own matching window, even if someone named it.
+// Older check-ins without an expiry stay until explicitly removed.
+function isExpired(row, time) {
+  return (row.expiresAt != null && row.expiresAt <= time) ||
+    (row.source === 'approval' && row.pairedAt != null && row.pairedAt + APPROVAL_MATCH_WINDOW_MS <= time)
+}
+
+function shouldPrune(row, time, includeNamedApprovals = false) {
+  return isExpired(row, time) && (row.source !== 'approval' || !row.customLabel || includeNamedApprovals)
+}
+
+async function readLedger(filePath, time) {
+  const result = { rows: [], pruned: false }
+  if (!filePath) return result
   try {
     const data = JSON.parse(await readFile(filePath, 'utf8'))
-    if (!Array.isArray(data)) return []
-    const rows = []
+    if (!Array.isArray(data)) throw new TypeError('Expected a paired-device ledger array')
     const seen = new Set()
     for (const row of data) {
-      if (!row || typeof row.id !== 'string' || !row.id || seen.has(row.id)) continue
-      seen.add(row.id)
-      rows.push({
+      if (!row || typeof row.id !== 'string' || !row.id) continue
+      const device = {
         id: row.id,
         installationKey: typeof row.installationKey === 'string' && LEDGER_ID_RE.test(row.installationKey) ? row.installationKey : null,
         sessionIds: Array.isArray(row.sessionIds) ? row.sessionIds.filter(id => typeof id === 'string' && LEDGER_ID_RE.test(id)).slice(0, MAX_SESSION_ALIASES) : [],
@@ -147,21 +157,37 @@ export async function loadPairedDevices(filePath) {
         expiresAt: Number.isSafeInteger(row.expiresAt) ? row.expiresAt : null,
         lastSeenAt: Number.isSafeInteger(row.lastSeenAt) ? row.lastSeenAt : null,
         source: row.source === 'approval' ? 'approval' : 'checkin',
-      })
+      }
+      if (time != null && shouldPrune(device, time)) {
+        result.pruned = true
+      } else if (!seen.has(row.id) && result.rows.length < MAX_DEVICES) {
+        seen.add(row.id)
+        result.rows.push(device)
+      }
     }
-    return rows.slice(0, MAX_DEVICES)
-  } catch {
-    return []
+    return result
+  } catch (error) {
+    if (error.code === 'ENOENT') return result
+    throw error
   }
+}
+
+export async function loadPairedDevices(filePath) {
+  try { return (await readLedger(filePath)).rows } catch { return [] }
 }
 
 export async function savePairedDevices(filePath, rows) {
   if (!filePath) return
   await mkdir(dirname(filePath), { recursive: true, mode: 0o700 })
-  const tempPath = `${filePath}.${process.pid}.${Date.now()}.tmp`
+  const tempPath = `${filePath}.${randomUUID()}.tmp`
   const payload = JSON.stringify(rows.slice(0, MAX_DEVICES), null, 2) + '\n'
-  await writeFile(tempPath, payload, { mode: 0o600 })
-  await rename(tempPath, filePath)
+  try {
+    await writeFile(tempPath, payload, { mode: 0o600 })
+    await rename(tempPath, filePath)
+  } catch (error) {
+    await unlink(tempPath).catch(() => {})
+    throw error
+  }
 }
 
 export function createPairedDeviceStore(options = {}) {
@@ -169,38 +195,43 @@ export function createPairedDeviceStore(options = {}) {
   let initialLoad
   let devices = new Map() // id -> record
   let lastSavedAt = -Infinity
-  let writes = Promise.resolve()
+  let dirty = false
+  let writing = null
 
-  function ensureLoaded() {
-    return initialLoad ??= loadPairedDevices(storagePath).then(stored => {
-      devices = new Map(stored.map(row => [row.id, row]))
+  function load() {
+    return initialLoad ??= readLedger(storagePath, now()).then(({ rows, pruned }) => {
+      devices = new Map(rows.map(row => [row.id, row]))
+      dirty = pruned
+    }).catch(error => {
+      initialLoad = undefined
+      throw error
     })
   }
 
-  function isExpired(row, time) {
-    if (row.source === 'approval') return (row.pairedAt ?? 0) + APPROVAL_MATCH_WINDOW_MS <= time
-    return row.expiresAt != null && row.expiresAt <= time
+  function prune(includeNamedApprovals = false) {
+    const time = now()
+    for (const [id, row] of devices) {
+      if (shouldPrune(row, time, includeNamedApprovals)) {
+        devices.delete(id)
+        dirty = true
+      }
+    }
+    return time
   }
 
-  function sortedList() {
-    const currentNow = now()
+  function sortedList(currentNow) {
     return [...devices.values()]
-      .filter(row => row.source !== 'approval' || row.customLabel || !isExpired(row, currentNow))
       .sort((a, b) => (b.lastSeenAt ?? b.pairedAt ?? 0) - (a.lastSeenAt ?? a.pairedAt ?? 0))
       .slice(0, MAX_DEVICES)
       .map(({ installationKey, sessionIds, ...row }) => ({
         ...row,
         label: row.customLabel || row.defaultLabel,
         expired: isExpired(row, currentNow),
-        active: row.source === 'checkin' && row.lastSeenAt != null && currentNow - row.lastSeenAt < ACTIVE_WINDOW_MS && !isExpired(row, currentNow),
+        active: row.source === 'checkin' && row.lastSeenAt != null && currentNow - row.lastSeenAt < ACTIVE_WINDOW_MS,
       }))
   }
 
   function pruneOverflow() {
-    const time = now()
-    for (const [id, row] of devices) {
-      if (row.source === 'approval' && !row.customLabel && isExpired(row, time)) devices.delete(id)
-    }
     if (devices.size <= MAX_DEVICES) return
     const ordered = [...devices.values()]
       .sort((a, b) => (b.lastSeenAt ?? b.pairedAt ?? 0) - (a.lastSeenAt ?? a.pairedAt ?? 0))
@@ -208,20 +239,67 @@ export function createPairedDeviceStore(options = {}) {
     devices = new Map(ordered.map(row => [row.id, row]))
   }
 
-  async function persist(force = true) {
-    const currentNow = now()
-    if (!force && currentNow - lastSavedAt < WRITE_THROTTLE_MS) return
+  // Mutations during a write request another snapshot. A failed write leaves
+  // the current map dirty so a later read, sweep, or mutation can retry it.
+  async function writeChanges() {
+    try {
+      while (dirty) {
+        dirty = false
+        lastSavedAt = now()
+        await savePairedDevices(storagePath, [...devices.values()])
+      }
+    } catch (error) {
+      dirty = true
+      lastSavedAt = -Infinity
+      throw error
+    } finally {
+      writing = null
+    }
+  }
+
+  function flush() {
+    if (!writing && dirty) writing = writeChanges()
+    return writing
+  }
+
+  // A synchronous reader can hide expired rows immediately. Its write is best
+  // effort. The host's periodic pruneExpired() can observe persistence errors.
+  function list() {
+    const time = prune()
+    flush()?.catch(() => {})
+    return sortedList(time)
+  }
+
+  async function ensureLoaded() {
+    try {
+      await load()
+      prune()
+      await flush()
+    } catch {
+      // Read-only routes remain available. The next load or write retries.
+    }
+  }
+
+  async function flushAndList(includeNamedApprovals = false) {
+    let time = prune(includeNamedApprovals)
+    while (writing || dirty) {
+      await flush()
+      time = prune(includeNamedApprovals)
+    }
+    return sortedList(time)
+  }
+
+  function persist(force = true) {
     pruneOverflow()
-    lastSavedAt = currentNow
-    const write = writes.then(() => savePairedDevices(storagePath, [...devices.values()]))
-    writes = write.catch(() => { lastSavedAt = -Infinity })
-    await write
+    if (force || now() - lastSavedAt >= WRITE_THROTTLE_MS) dirty = true
+    return flushAndList()
   }
 
   async function recordCheckin(req, body = {}, serverProtocol = 'http:', legacyLogin = false) {
-    await ensureLoaded()
-    const currentNow = now()
+    await load()
+    const currentNow = prune()
     const meta = extractCookieSessionMeta(req, serverProtocol, legacyLogin)
+    if (meta && meta.expiresAt <= currentNow) return flushAndList()
     const uaInfo = parseUserAgent(req?.headers?.['user-agent'], Boolean(body?.standalone))
     const authority = typeof req?.headers?.host === 'string' ? req.headers.host.trim().toLowerCase() : ''
     const host = authority.slice(0, 120)
@@ -239,7 +317,7 @@ export function createPairedDeviceStore(options = {}) {
     let existing = byInstallation || unclaimed
     if (!installationKey && sessionId) {
       const matches = rows.filter(row => row.id === sessionId || row.sessionIds?.includes(sessionId))
-      if (matches.length > 1) return sortedList()
+      if (matches.length > 1) return flushAndList()
       existing = matches[0]
     }
     const id = existing?.id || installationKey || sessionId || stableId(`session|${host}|${uaInfo.device}|${uaInfo.browser}`)
@@ -283,13 +361,12 @@ export function createPairedDeviceStore(options = {}) {
     const changed = !existing || Boolean(approval || duplicate || newSession) || existing.installationKey !== next.installationKey ||
       existing.host !== next.host || existing.sourceIp !== next.sourceIp || existing.defaultLabel !== next.defaultLabel ||
       existing.pairedAt !== next.pairedAt || existing.expiresAt !== next.expiresAt
-    await persist(changed)
-    return sortedList()
+    return persist(changed)
   }
 
   async function recordApproval({ sourceIp = null, code = '' } = {}) {
-    await ensureLoaded()
-    const currentNow = now()
+    await load()
+    const currentNow = prune()
     const cleanIp = typeof sourceIp === 'string' && sourceIp.trim() ? sourceIp.trim().slice(0, 64) : null
     const cleanCode = typeof code === 'string' ? code.replace(/\s+/g, '').slice(0, 16) : ''
     const id = stableId(`approval|${cleanIp ?? ''}|${cleanCode}|${currentNow}`)
@@ -307,43 +384,45 @@ export function createPairedDeviceStore(options = {}) {
       lastSeenAt: currentNow,
       source: 'approval',
     })
-    await persist(true)
-    return sortedList()
+    return persist()
   }
 
   async function renameDevice(id, label) {
-    await ensureLoaded()
+    await load()
+    prune()
     const existing = devices.get(id)
-    if (!existing) return null
+    if (!existing) {
+      await flush()
+      return null
+    }
     existing.customLabel = cleanLabel(label)
-    await persist(true)
-    return sortedList()
+    return persist()
   }
 
   async function removeDevice(id) {
-    await ensureLoaded()
-    if (!devices.delete(id)) return null
-    await persist(true)
-    return sortedList()
+    await load()
+    prune()
+    if (!devices.delete(id)) {
+      await flush()
+      return null
+    }
+    return persist()
+  }
+
+  async function pruneExpired() {
+    await load()
+    return flushAndList()
   }
 
   async function clearExpired() {
-    await ensureLoaded()
-    const currentNow = now()
-    let removed = false
-    for (const [id, row] of devices) {
-      if (isExpired(row, currentNow)) {
-        devices.delete(id)
-        removed = true
-      }
-    }
-    if (removed) await persist(true)
-    return sortedList()
+    await load()
+    return flushAndList(true)
   }
 
   return {
     ensureLoaded,
-    list: sortedList,
+    list,
+    pruneExpired,
     recordCheckin,
     recordApproval,
     renameDevice,

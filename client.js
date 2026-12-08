@@ -56,12 +56,12 @@ window.__ModuleLoader__.load({
       copyFailed: 'Could not copy the address. Select the address and copy it manually.',
       copyAddress: 'Copy {url}',
       qrTitle: 'Scan with your phone',
-      qrHint: 'Open this address with your phone’s camera, then pair once to use the same sessions.',
+      qrHint: 'Connect to the same Wi-Fi and scan. On a new phone, tap “Request to pair”. A browser already paired at this address opens your sessions directly.',
       pendingTrustTitle: 'Enable phone access',
       pendingTrustHint: 'Add a local address below and restart DSH once to generate the pairing QR code.',
       pendingTrustManualToggle: 'Manual config & YAML snippet',
       pairingTitle: 'How to connect',
-      pairingPhone: 'On the same Wi-Fi, scan the QR code or open a phone address, then tap “Request to pair”.',
+      pairingPhone: 'Open the displayed address on your phone. When prompted to sign in, tap “Request to pair”.',
       pairingBrowser: 'Open Settings → Remote connection in a signed-in browser on this computer and approve the matching code.',
       pairingDesktop: 'Compare the pairing code on your phone with the request above and approve if it matches.',
       pairingHome: 'Once sessions load, use your phone browser’s Add to Home Screen to keep a permanent shortcut.',
@@ -74,7 +74,7 @@ window.__ModuleLoader__.load({
       qrTabLan: 'Local Wi-Fi',
       remoteBadge: 'Remote address',
       remoteQrTitle: 'Scan for remote access',
-      remoteQrHint: 'Scan with your phone from any network. Native DSH pairing and trust still apply.',
+      remoteQrHint: 'Scan to open the remote address. On the DSH sign-in page, tap “Request to pair”. A browser already paired at this address opens your sessions directly.',
       remoteTitle: 'Remote access',
       remoteSubtitle: 'Connect outside your local Wi-Fi via Tailscale Serve, FRP, or your own reverse proxy.',
       remoteNotConfigured: 'Not configured',
@@ -118,7 +118,7 @@ window.__ModuleLoader__.load({
       pendingTrustSnippetLabel: 'Copy trustedHosts config snippet',
       pairedTitle: 'Paired devices',
       pairedEmpty: 'No paired devices recorded yet. Once a paired phone opens DSH, it appears here automatically.',
-      pairedActive: 'Active',
+      pairedActive: 'Recently active',
       pairedAwaiting: 'Awaiting device',
       pairedIdle: 'Paired',
       pairedExpired: 'Expired',
@@ -131,13 +131,17 @@ window.__ModuleLoader__.load({
       pairedHoursAgo: '{n}h ago',
       pairedDaysAgo: '{n}d ago',
       pairedRename: 'Rename',
-      pairedRemove: 'Remove',
-      pairedConfirmRemove: 'Confirm',
+      pairedRemove: 'Remove record',
+      pairedConfirmRemove: 'Confirm removal',
+      pairedRemoveHint: 'This browser stays signed in. Its next visit can add a new record.',
+      pairedWriteFailed: 'Could not save the change. Try again.',
+      pairedRefreshFailed: 'Showing the last device list. Reconnecting…',
+      pairedLabel: 'Device name for {device}',
       pairedSave: 'Save',
       pairedCancel: 'Cancel',
       pairedClearExpired: 'Clear expired',
       pairedPlaceholder: 'e.g. My iPhone',
-      pairedNote: 'Pairing again from the same browser or Home Screen App at the same address updates its entry. Sessions last 30 days. Removing an entry clears this list only; to sign out a phone early, clear its site data.',
+      pairedNote: 'Paired devices leave this list automatically when their sessions expire. To sign out earlier, clear DSH site data on the device.',
       trustAutoSetup: 'One-click setup',
       trustAutoSetupBusy: 'Writing…',
       trustOneClickAdd: 'Add',
@@ -203,14 +207,14 @@ window.__ModuleLoader__.load({
       copyFailed: '复制失败，请选中地址手动复制。',
       copyAddress: '复制 {url}',
       qrTitle: '手机扫码打开',
-      qrHint: '用手机系统相机扫码打开地址，首次配对后即可同步使用桌面会话。',
+      qrHint: '手机连上同一 Wi-Fi 后扫码。第一次打开时点「申请配对」。用已在此地址配对的浏览器扫码，可直接进入会话。',
       pendingTrustTitle: '开启手机访问',
       pendingTrustHint: '将下方本机地址加入允许列表并重启一次 DSH，即可生成二维码供手机扫码配对。',
       pendingTrustManualToggle: '手动配置路径与 YAML 片段',
       pairingTitle: '连接步骤',
       stableNote: '优先保存 .local 地址：电脑更换局域网 IP 后无需重新收藏。',
       securityNote: '本插件不签发凭据，配对审批始终在电脑端完成。',
-      pairingPhone: '手机与电脑连接同一 Wi-Fi，扫码或打开上方地址，在登录页点击「申请配对」。',
+      pairingPhone: '在手机上打开上方地址。出现 DSH 登录页时，点「申请配对」。',
       pairingBrowser: '在电脑端已登录的浏览器中打开「设置 → 远程连接」，核对配对码后批准请求。',
       pairingDesktop: '核对手机显示的配对码与上方「配对请求」一致后，点击批准。',
       pairingHome: '进入对话后，可使用手机浏览器的「添加到主屏幕」作为固定入口。',
@@ -221,7 +225,7 @@ window.__ModuleLoader__.load({
       qrTabLan: '局域网',
       remoteBadge: '远程地址',
       remoteQrTitle: '远程扫码打开',
-      remoteQrHint: '在任意网络下用手机扫码打开，同样沿用 DSH 原生配对审批与信任校验。',
+      remoteQrHint: '扫码打开远程地址。第一次进入 DSH 时点「申请配对」。用已在此地址配对的浏览器打开，可直接进入会话。',
       remoteTitle: '远程访问',
       remoteSubtitle: '不在同一 Wi-Fi 时，可通过 Tailscale Serve、FRP 或自有反向代理接入。',
       remoteNotConfigured: '未配置外网地址',
@@ -265,7 +269,7 @@ window.__ModuleLoader__.load({
       pendingTrustSnippetLabel: '复制 trustedHosts 配置片段',
       pairedTitle: '已配对设备',
       pairedEmpty: '暂未记录已配对设备。已配对的手机打开或刷新一次 DSH 后会自动出现在这里。',
-      pairedActive: '在线',
+      pairedActive: '近期活跃',
       pairedAwaiting: '等设备连接',
       pairedIdle: '已配对',
       pairedExpired: '已过期',
@@ -278,13 +282,17 @@ window.__ModuleLoader__.load({
       pairedHoursAgo: '{n} 小时前',
       pairedDaysAgo: '{n} 天前',
       pairedRename: '备注',
-      pairedRemove: '移除',
+      pairedRemove: '移除记录',
       pairedConfirmRemove: '确认移除',
+      pairedRemoveHint: '此操作会保留设备的登录状态。设备下次访问时，记录可能再次出现。',
+      pairedWriteFailed: '未能保存更改，请重试。',
+      pairedRefreshFailed: '正在重新连接，当前显示上次获取的设备列表。',
+      pairedLabel: '{device} 的备注名',
       pairedSave: '保存',
       pairedCancel: '取消',
       pairedClearExpired: '清理已过期',
       pairedPlaceholder: '例如：我的 iPhone',
-      pairedNote: '同一浏览器或主屏幕 App 在同一地址重新配对会更新原记录。会话有效期 30 天；移除仅清理此处记录，如需提前退出请在对应手机清除站点数据。',
+      pairedNote: '会话到期后自动移除对应的配对记录。如需提前退出登录，请在对应设备上清除 DSH 的站点数据。',
       trustAutoSetup: '一键补齐配置',
       trustAutoSetupBusy: '正在写入…',
       trustOneClickAdd: '加入',
@@ -1710,12 +1718,14 @@ window.__ModuleLoader__.load({
       return clean === '::1' || clean === 'localhost' || clean.startsWith('127.')
     }
 
-    function PairedDevicesSection({ devices, onDevicesChange, t }) {
+    function PairedDevicesSection({ devices, onDevicesChange, refreshFailed, t }) {
       const list = Array.isArray(devices) ? devices : []
       const [editingId, setEditingId] = React.useState(null)
       const [confirmRemoveId, setConfirmRemoveId] = React.useState(null)
       const [draft, setDraft] = React.useState('')
       const [busyId, setBusyId] = React.useState(null)
+      const [failedId, setFailedId] = React.useState(null)
+      const failureMessage = h('p', { className: 'beside-error', role: 'alert' }, t('pairedWriteFailed'))
       const hasExpired = list.some(item => item.expired)
       const checkedInCount = list.filter(item => item.source !== 'approval').length
 
@@ -1727,33 +1737,19 @@ window.__ModuleLoader__.load({
         return row.label || row.defaultLabel || 'Browser'
       }
 
-      const saveRename = async (id) => {
-        setBusyId(id)
+      const updateRecords = async (payload) => {
+        if (busyId !== null) return
+        const target = payload.id ?? '__clear__'
+        setBusyId(target)
+        setFailedId(null)
         try {
-          const updated = await mutatePairedDevices({ action: 'rename', id, label: draft })
-          if (updated) onDevicesChange(updated)
+          const updated = await mutatePairedDevices(payload)
+          if (!updated) throw new Error('Missing device list')
+          onDevicesChange(updated)
           setEditingId(null)
-        } finally {
-          setBusyId(null)
-        }
-      }
-
-      const removeRow = async (id) => {
-        setBusyId(id)
-        try {
-          const updated = await mutatePairedDevices({ action: 'remove', id })
-          if (updated) onDevicesChange(updated)
           setConfirmRemoveId(null)
-        } finally {
-          setBusyId(null)
-        }
-      }
-
-      const clearExpired = async () => {
-        setBusyId('__clear__')
-        try {
-          const updated = await mutatePairedDevices({ action: 'clear-expired' })
-          if (updated) onDevicesChange(updated)
+        } catch {
+          setFailedId(target)
         } finally {
           setBusyId(null)
         }
@@ -1767,7 +1763,7 @@ window.__ModuleLoader__.load({
           hasExpired && h(ControlButton, {
             variant: 'ghost',
             disabled: busyId !== null,
-            onClick: () => void clearExpired(),
+            onClick: () => void updateRecords({ action: 'clear-expired' }),
           }, t('pairedClearExpired'))),
         h('div', { className: 'beside-card' },
           list.length === 0
@@ -1791,7 +1787,7 @@ window.__ModuleLoader__.load({
                 return h('form', {
                   key: row.id,
                   className: 'beside-row',
-                  onSubmit: (event) => { event.preventDefault(); void saveRename(row.id) },
+                  onSubmit: (event) => { event.preventDefault(); void updateRecords({ action: 'rename', id: row.id, label: draft }) },
                 },
                 h('div', { className: 'beside-row-main' },
                   h('input', {
@@ -1800,19 +1796,20 @@ window.__ModuleLoader__.load({
                     maxLength: 80,
                     value: draft,
                     placeholder: t('pairedPlaceholder'),
-                    disabled: busyId === row.id,
+                    'aria-label': t('pairedLabel').replace('{device}', title),
+                    disabled: busyId !== null,
                     autoFocus: true,
                     onChange: (event) => setDraft(event.target.value),
-                  })),
+                  }), failedId === row.id && failureMessage),
                 h('div', { className: 'beside-row-actions' },
                   h(ControlButton, {
                     type: 'submit',
                     variant: 'primary',
-                    disabled: busyId === row.id,
+                    disabled: busyId !== null,
                   }, t('pairedSave')),
                   h(ControlButton, {
                     variant: 'ghost',
-                    disabled: busyId === row.id,
+                    disabled: busyId !== null,
                     onClick: () => setEditingId(null),
                   }, t('pairedCancel'))))
               }
@@ -1825,33 +1822,37 @@ window.__ModuleLoader__.load({
                       active && h('span', { className: 'beside-dot', 'aria-hidden': true }),
                       t(status))),
                   metaParts.length > 0 && h('p', { className: 'beside-caption' }, metaParts.join(' · ')),
-                  dateParts.length > 0 && h('p', { className: 'beside-caption' }, dateParts.join(' · '))),
+                  dateParts.length > 0 && h('p', { className: 'beside-caption' }, dateParts.join(' · ')),
+                  confirmRemoveId === row.id && !approval && h('p', { className: 'beside-caption', role: 'status' }, t('pairedRemoveHint')),
+                  confirmRemoveId === row.id && failedId === row.id && failureMessage),
                 h('div', { className: 'beside-row-actions' },
                   confirmRemoveId === row.id
                     ? h(React.Fragment, null,
                       h(ControlButton, {
                         variant: 'danger',
-                        disabled: busyId === row.id,
-                        onClick: () => void removeRow(row.id),
+                        disabled: busyId !== null,
+                        onClick: () => void updateRecords({ action: 'remove', id: row.id }),
                       }, t('pairedConfirmRemove')),
                       h(ControlButton, {
                         variant: 'ghost',
-                        disabled: busyId === row.id,
+                        disabled: busyId !== null,
                         onClick: () => setConfirmRemoveId(null),
                       }, t('pairedCancel')))
                     : h(React.Fragment, null,
                       h(ControlButton, {
                         variant: 'ghost',
-                        disabled: busyId === row.id,
-                        onClick: () => { setConfirmRemoveId(null); setEditingId(row.id); setDraft(row.customLabel || '') },
+                        disabled: busyId !== null,
+                        onClick: () => { setFailedId(null); setConfirmRemoveId(null); setEditingId(row.id); setDraft(row.customLabel || '') },
                       }, t('pairedRename')),
                       h(ControlButton, {
                         variant: 'danger',
-                        disabled: busyId === row.id,
-                        onClick: () => { setEditingId(null); setConfirmRemoveId(row.id) },
+                        disabled: busyId !== null,
+                        onClick: () => { setFailedId(null); setEditingId(null); setConfirmRemoveId(row.id) },
                       }, t('pairedRemove')))))
             }),
           h('div', { className: 'beside-card-pad beside-divider' },
+            failedId === '__clear__' && failureMessage,
+            refreshFailed && h('p', { className: 'beside-caption', role: 'status' }, t('pairedRefreshFailed')),
             h('p', { className: 'beside-caption' }, t('pairedNote')))))
     }
 
@@ -2083,25 +2084,86 @@ window.__ModuleLoader__.load({
       const [remoteConnection, setRemoteConnection] = React.useState(props.remoteConnection ?? null)
       React.useEffect(() => props.subscribeRemote ? props.subscribeRemote(setRemoteConnection) : undefined, [props.subscribeRemote])
       const activeRead = React.useRef(null)
+      const deviceRevision = React.useRef(0)
+      const [deviceRows, setDeviceRows] = React.useState(null)
+      const [refreshFailed, setRefreshFailed] = React.useState(false)
+      const handlePairedChange = React.useCallback((devices) => {
+        // A pending GET may already contain the previous name, approval, or deleted row.
+        deviceRevision.current++
+        setDeviceRows(devices)
+        setRefreshFailed(false)
+      }, [])
       const load = React.useCallback(async () => {
         activeRead.current?.abort()
         const request = new AbortController()
         activeRead.current = request
+        const revision = ++deviceRevision.current
         setBusy(true)
         setError(null)
         try {
           const snapshot = await readState(request.signal)
-          if (!request.signal.aborted) setState(snapshot)
+          if (request.signal.aborted) return
+          setState(snapshot)
+          if (DESKTOP && revision === deviceRevision.current) {
+            if (Array.isArray(snapshot.pairedDevices)) handlePairedChange(snapshot.pairedDevices)
+            else setRefreshFailed(true)
+          }
         } catch (failure) {
-          if (!request.signal.aborted) setError(failure)
+          if (request.signal.aborted) return
+          setError(failure)
+          if (DESKTOP && revision === deviceRevision.current) setRefreshFailed(true)
         } finally {
+          if (activeRead.current === request) activeRead.current = null
           if (!request.signal.aborted) setBusy(false)
         }
-      }, [])
+      }, [handlePairedChange])
       React.useEffect(() => {
         void load()
         return () => activeRead.current?.abort()
       }, [load])
+
+      const pollDevices = DESKTOP && state !== null
+      React.useEffect(() => {
+        if (!pollDevices) return
+        const intervalMs = 5_000
+        let timer
+        let pending
+
+        async function poll() {
+          if (!activeRead.current) {
+            const request = new AbortController()
+            pending = request
+            const revision = deviceRevision.current
+            try {
+              const response = await fetch(apiUrl('beside/paired-devices'), {
+                credentials: 'same-origin', cache: 'no-store', signal: request.signal,
+              })
+              if (!response.ok) throw new Error(`device list request failed (${response.status})`)
+              const { devices } = await response.json()
+              if (!Array.isArray(devices)) throw new Error('invalid device list')
+              if (!request.signal.aborted && revision === deviceRevision.current) handlePairedChange(devices)
+            } catch {
+              if (!request.signal.aborted && revision === deviceRevision.current) setRefreshFailed(true)
+            }
+            if (request.signal.aborted) return
+            pending = null
+          }
+          timer = setTimeout(poll, intervalMs)
+        }
+        function pause() {
+          clearTimeout(timer)
+          pending?.abort()
+          pending = null
+        }
+        function onVisibility() {
+          pause()
+          if (document.visibilityState === 'visible') void poll()
+        }
+        // The initial full snapshot already includes the list.
+        if (document.visibilityState === 'visible') timer = setTimeout(poll, intervalMs)
+        document.addEventListener('visibilitychange', onVisibility)
+        return () => { document.removeEventListener('visibilitychange', onVisibility); pause() }
+      }, [pollDevices, handlePairedChange])
 
       const published = (Array.isArray(state?.addresses) && state.addresses.length > 0) || Boolean(state?.customAddress?.trusted)
       const statusPill = state !== null && h('span', {
@@ -2132,18 +2194,15 @@ window.__ModuleLoader__.load({
       const handleApproved = React.useCallback((info) => {
         void mutatePairedDevices({ action: 'record-approval', code: info?.code, sourceIp: info?.sourceIp })
           .then((devices) => {
-            if (devices) setState((prev) => prev ? { ...prev, pairedDevices: devices } : prev)
+            if (devices) handlePairedChange(devices)
           })
           .catch(() => {})
-      }, [])
+      }, [handlePairedChange])
 
-      const handlePairedChange = React.useCallback((devices) => {
-        setState((prev) => prev ? { ...prev, pairedDevices: devices } : prev)
-      }, [])
-
-      const devices = launchLink && Array.isArray(state.pairedDevices)
-        ? state.pairedDevices.filter(row => row.source !== 'approval')
-        : state?.pairedDevices
+      const rows = deviceRows ?? state?.pairedDevices
+      const devices = launchLink && Array.isArray(rows)
+        ? rows.filter(row => row.source !== 'approval')
+        : rows
       const hasPairedDevices = Boolean(devices?.length > 0)
       const showPairing = state ? !launchLink : Boolean(remoteConnection)
 
@@ -2155,7 +2214,7 @@ window.__ModuleLoader__.load({
         launchLink && h(LaunchLinkInstructions, { t }),
         addressContent,
         DESKTOP && showPairing && props.approval ? h(props.approval, { remoteConnection, t, onApproved: handleApproved }) : null,
-        DESKTOP && state && h(PairedDevicesSection, { devices, onDevicesChange: handlePairedChange, t }),
+        DESKTOP && state && h(PairedDevicesSection, { devices, onDevicesChange: handlePairedChange, refreshFailed, t }),
         DESKTOP && state && h(CustomAddressSection, { state, onStateChange: setState, t }),
         DESKTOP && state && h(TrustedHostsSection, { state, onStateChange: setState, t }),
         showPairing && h(StepsGroup, { t, canReview: DESKTOP && Boolean(remoteConnection), collapsible: hasPairedDevices }))

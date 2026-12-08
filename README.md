@@ -4,7 +4,7 @@ Open the DSH sessions on your computer from a phone on the same network. **Phone
 
 ## Install and trust an address
 
-1. In the target DSH profile, open **Plugins → Add plugin → Install third-party plugin**. Enter the absolute path to the local `.tgz` package or the plugin source directory. For a Web profile you can also use `dsh plugin --profile web add /absolute/path/to/dsh-beside-1.0.1-rc.1.tgz`. The package includes the QR dependencies.
+1. In the target DSH profile, open **Plugins → Add plugin → Install third-party plugin**. Enter the absolute path to the local `.tgz` package or the plugin source directory. For a Web profile you can also use `dsh plugin --profile web add /absolute/path/to/dsh-beside-1.1.0-alpha.1.tgz`. The package includes the QR dependencies.
 2. Open **Mobile / 移动端** in the sidebar. If no host is trusted yet, click **One-click setup / 一键补齐配置** (or **Add to trustedHosts / 一键加入** on any listed `.local:3080` / LAN IP candidate) to safely write `connection.trustedHosts` into the active profile's `cordis.patch.yml` (backed up automatically before first edit), then restart DSH once.
 3. Whenever you want to revert, open the **Trusted hosts config / 信任主机配置** card in the desktop panel and click **Clean up config / 一键清理配置** to remove the entries cleanly. For Web profiles you can also launch with `dsh --profile web --trusted-host studio.local:3080`.
 
@@ -26,13 +26,13 @@ For a Desktop profile, this example goes in the profile's `cordis.patch.yml`. Re
 
 ## Sign in from a phone
 
-**DSH 0.2.2-rc.5** uses its private Web startup URL for the first login. Configure the Web profile to advertise a trusted address the phone can reach. For example, behind your HTTPS proxy, use `dsh --profile web --public-url https://dsh.example.com/ --trusted-host dsh.example.com`. Open the full URL printed by that instance privately on the phone. After DSH redirects to the clean address, bookmark it. Beside’s ordinary QR and `/beside` bookmark work for a returning browser signed in at the same address. A fresh browser or Home Screen session can require the private URL again. Keep the startup URL out of the shared server list.
-
-**DSH with device pairing** supports the following flow.
+This Beside alpha targets native device pairing in DSH 0.2.3 alpha, starting at `0.2.3-alpha.2`.
 
 1. Connect the phone to the same Wi-Fi. Scan the QR code in **Phone access** with the phone's camera, or open a published URL. The QR code is generated on the computer and contains the displayed `/beside` address.
 2. On the DSH sign-in page, choose **Request to pair**. Compare the code on the phone with the request in **Phone access** on the computer. Approve the matching request to grant the phone full owner access. An authenticated Web browser can also approve it in **Settings → Remote connection**.
 3. Once your sessions open, bookmark the address or use **Share → Add to Home Screen**. A returning phone with a valid DSH cookie opens the app directly. If its cookie expires or is cleared, request pairing again.
+
+The desktop **Paired devices** list refreshes while visible. Each entry shows the last check-in and, when available, the session expiry. Expired sessions leave the list automatically. **Remove record** clears a row. A device with a valid session can appear again on its next visit. To end that session early, clear the site's data on the device.
 
 ## Switch between servers on a phone
 
@@ -42,7 +42,7 @@ Under **Add a server**, enter the HTTP(S) address of a DSH instance you trust. S
 
 Devices using the same list host see additions, renames, and deletions the next time they open the list online. If the host is offline when you add an address, Beside saves it on the phone and retries when the list reconnects. To share a bookmark saved only on this phone by an older version, enter its address under **Add a server** again.
 
-The iPhone Home Screen app keeps its original site when switching and the list host connects to the selected address. When a target requires an external login, the app stays in the list and shows the connection status. To connect from the phone through a public address, add that HTTPS address to the Home Screen and open it there. On rc.5 the native private startup URL signs the browser in at the destination’s address. A Home Screen app on another origin has a separate cookie scope, so a direct login there cannot authenticate that app’s proxy path. Open the rc.5 destination directly when the switcher asks for its startup link.
+The iPhone Home Screen app keeps its original site when switching and the list host connects to the selected address. When a target requires an external login, the app stays in the list and shows the connection status. To connect from the phone through a public address, add that HTTPS address to the Home Screen and open it there.
 
 ## Remote access (bring your own network address)
 

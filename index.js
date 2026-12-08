@@ -917,7 +917,10 @@ export function apply(ctx, config = {}) {
   ctx.provide('beside', bridge.service)
   const refresh = () => bridge.service.refresh().catch(error => ctx.logger.warn(error))
   ctx.effect(() => {
-    const timer = setInterval(refresh, ADDRESS_POLL_MS)
+    const timer = setInterval(() => {
+      void refresh()
+      void pairedDevices.pruneExpired().catch(error => ctx.logger.warn(error))
+    }, ADDRESS_POLL_MS)
     timer.unref()
     return () => clearInterval(timer)
   }, 'beside: interface polling')

@@ -9,7 +9,7 @@ const custom = { root: 'https://remote.example/dsh/', url: 'https://remote.examp
 
 // Render the registered panel with an already-loaded Host snapshot. Keep hook state across
 // renders so the status reported by a user-initiated connection test is observable.
-function mount(state, { desktop = true, language = 'en' } = {}) {
+function mount(state, { desktop = true, language = 'en', respond } = {}) {
   let entry, panel, dictionaries, hooks, index
   const states = new Map([['panel', [state]]])
   const requests = []
@@ -30,6 +30,7 @@ function mount(state, { desktop = true, language = 'en' } = {}) {
     window: { __ModuleLoader__: { load(value) { entry = value } } },
     fetch: async (url, options) => {
       requests.push({ url, options })
+      if (respond) return respond(url, options)
       return { ok: true, json: async () => ({ kind: 'launch-link', elapsedMs: 12, root: custom.root }) }
     },
   })
@@ -39,7 +40,7 @@ function mount(state, { desktop = true, language = 'en' } = {}) {
     slots: { inject: (_name, fn) => fn(), register(options, component) { if (options.name === 'main') panel = { options, component } } },
   })
   function render() {
-    const text = [], images = [], buttons = []
+    const text = [], images = [], buttons = [], inputs = [], forms = []
     function walk(node, path) {
       if (typeof node === 'string') { text.push(node); return }
       if (!node || typeof node !== 'object' || node.type === 'style') return
@@ -51,11 +52,13 @@ function mount(state, { desktop = true, language = 'en' } = {}) {
         return
       }
       if (node.type === 'img') images.push(node.props)
+      if (node.type === 'input') inputs.push(node.props)
+      if (node.type === 'form') forms.push(node.props)
       if (node.type === 'button') buttons.push({ label: node.children.filter(item => typeof item === 'string').join(''), ...node.props })
       node.children.forEach((child, i) => walk(child, path + '/' + i))
     }
     walk(react.createElement(panel.component, panel.options.inject()), 'panel')
-    return { text: text.join('\n'), images, buttons }
+    return { text: text.join('\n'), images, buttons, inputs, forms }
   }
   return { render, requests }
 }
@@ -98,6 +101,43 @@ test('a reachability probe can report the native launch-link challenge', async (
   assert.match(instance.render().text, /DSH responded in 12 ms\. Initial sign-in requires its private Web startup link/)
   assert.equal(instance.requests.length, 1)
   assert.equal(instance.requests[0].url, 'https://home.example/dsh/beside/custom-address/test')
+})
+
+test('alpha panel preserves a failed edit and confirms removal of a record separately from sign-out', async () => {
+  const phone = { id: 'phone', defaultLabel: 'iPhone', source: 'checkin' }
+  let available = false
+  const { render } = mount({ port: 3080, loginMode: 'pairing', pairedDevices: [phone] }, {
+    language: 'zh',
+    respond(_url, { body }) {
+      if (!available) return { ok: false, status: 503 }
+      const payload = JSON.parse(body)
+      assert.equal(payload.id, phone.id)
+      const devices = payload.action === 'remove' ? [] : [{ ...phone, customLabel: payload.label }]
+      return { ok: true, json: async () => ({ devices }) }
+    },
+  })
+  const click = label => render().buttons.find(button => button.label === label).onClick()
+  const input = () => render().inputs.find(input => input['aria-label'] === 'iPhone 的备注名')
+  const submit = () => render().forms.find(form => form.key === phone.id).onSubmit({ preventDefault() {} })
+  const settle = () => new Promise(resolve => setImmediate(resolve))
+  click('备注')
+  input().onChange({ target: { value: '工作手机' } })
+  submit()
+  await settle()
+  assert.match(render().text, /未能保存更改/)
+  assert.equal(input().value, '工作手机')
+  available = true
+  submit()
+  await settle()
+  assert.match(render().text, /工作手机/)
+  click('移除记录')
+  assert.match(render().text, /保留设备的登录状态/)
+  click('取消')
+  assert.match(render().text, /工作手机/)
+  click('移除记录')
+  click('确认移除')
+  await settle()
+  assert.match(render().text, /暂未记录已配对设备/)
 })
 
 test('pairing-capable snapshots retain native pairing, including snapshots predating loginMode', () => {
