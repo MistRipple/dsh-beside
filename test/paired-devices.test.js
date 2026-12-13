@@ -17,8 +17,52 @@ import { apply } from '../index.js'
 function makeDummyDshCookie(host, payload, protocol = 'http:') {
   const name = dshRemoteCookieNames(host, protocol)[0]
   const body = Buffer.from(JSON.stringify(payload)).toString('base64url')
-  return `${name}=v1.${body}.unused-signature`
+  const prefix = `v${payload.version ?? 1}`
+  return `${name}=${prefix}.${body}.unused-signature`
 }
+
+test('extractCookieSessionMeta reads v1, v2, and v3 DSH remote cookies and rejects mismatched prefixes', () => {
+  const issuedAt = 1_700_000_000_000
+  const expiresAt = issuedAt + 30 * 86_400_000
+  const v2Cookie = makeDummyDshCookie('dsh.example.com', {
+    version: 2,
+    authority: 'https://dsh.example.com',
+    issuedAt,
+    expiresAt,
+    deviceId: '11111111-1111-4111-8111-111111111111',
+    deviceKind: 'phone',
+    platform: 'iOS',
+  }, 'https:')
+  assert.deepEqual(extractCookieSessionMeta({
+    headers: { host: 'dsh.example.com', cookie: v2Cookie },
+  }, 'https:'), {
+    authority: 'https://dsh.example.com',
+    issuedAt,
+    expiresAt,
+  })
+
+  const v3Cookie = makeDummyDshCookie('dsh.example.com', {
+    version: 3,
+    authority: 'https://dsh.example.com',
+    issuedAt: issuedAt + 60_000,
+    expiresAt: expiresAt + 60_000,
+    deviceId: '11111111-1111-4111-8111-111111111111',
+    deviceKind: 'phone',
+    loginKey: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+    loginAt: issuedAt,
+  }, 'https:')
+  assert.deepEqual(extractCookieSessionMeta({
+    headers: { host: 'dsh.example.com', cookie: v3Cookie },
+  }, 'https:'), {
+    authority: 'https://dsh.example.com',
+    issuedAt: issuedAt + 60_000,
+    expiresAt: expiresAt + 60_000,
+  })
+
+  const name = dshRemoteCookieNames('dsh.example.com', 'https:')[0]
+  const mismatched = `${name}=v1.${Buffer.from(JSON.stringify({ version: 2, authority: 'https://dsh.example.com', issuedAt, expiresAt })).toString('base64url')}.sig`
+  assert.equal(extractCookieSessionMeta({ headers: { host: 'dsh.example.com', cookie: mismatched } }, 'https:'), null)
+})
 
 test('extractCookieSessionMeta reads only non-secret payload metadata and parseUserAgent detects PWA', () => {
   const issuedAt = 1_700_000_000_000

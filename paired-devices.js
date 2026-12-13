@@ -73,13 +73,14 @@ export function extractCookieSessionMeta(req, serverProtocol = 'http:') {
   if (!rawValue) return null
 
   const parts = rawValue.split('.')
-  if (parts.length !== 3 || parts[0] !== 'v1' || !parts[1]) return null
+  const version = parts.length === 3 && /^v[123]$/.test(parts[0]) ? Number(parts[0].slice(1)) : 0
+  if (!version || !parts[1]) return null
   // Deliberately ignore parts[2] (HMAC signature); DSH has already authenticated the request.
   const decoded = decodeBase64Url(parts[1])
   if (!decoded) return null
   let parsed
   try { parsed = JSON.parse(decoded.toString('utf8')) } catch { return null }
-  if (!parsed || typeof parsed !== 'object' || parsed.version !== 1) return null
+  if (!parsed || typeof parsed !== 'object' || parsed.version !== version) return null
   if (typeof parsed.authority !== 'string' || !Number.isSafeInteger(parsed.issuedAt) || !Number.isSafeInteger(parsed.expiresAt)) {
     return null
   }
